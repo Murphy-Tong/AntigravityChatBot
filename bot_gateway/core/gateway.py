@@ -295,7 +295,7 @@ class BotGateway:
             f"当前模型：{info['model']}\n"
             f"当前权限：{mode}"
         )
-        await channel.send_text(msg.chat_id, help_text)
+        await self._retry_send(channel, channel.send_text, msg.chat_id, help_text)
 
     async def _cmd_new(
         self, channel: BaseChannel, msg: IncomingMessage, _arg: str
@@ -368,7 +368,9 @@ class BotGateway:
         new_model = None if arg.lower() == "default" else arg
         await self._agent_manager.set_model(msg.platform, msg.chat_id, new_model)
         display_name = new_model or "SDK 默认"
-        await channel.send_text(
+        await self._retry_send(
+            channel,
+            channel.send_text,
             msg.chat_id,
             f"已将当前会话模型切换为：{display_name}（已重置上下文，下一条消息生效）。",
         )
@@ -394,12 +396,19 @@ class BotGateway:
 
         target = arg.lower()
         if target not in {"ro", "rw"}:
-            await channel.send_text(msg.chat_id, "无效参数，请使用 `/mode ro` 或 `/mode rw`。")
+            await self._retry_send(
+                channel,
+                channel.send_text,
+                msg.chat_id,
+                "无效参数，请使用 `/mode ro` 或 `/mode rw`。",
+            )
             return
 
         want_rw = target == "rw"
         if want_rw and not info["capabilities"] and not self._agent_manager.allow_mode_switch:
-            await channel.send_text(
+            await self._retry_send(
+                channel,
+                channel.send_text,
                 msg.chat_id,
                 "当前服务端禁止通过聊天提权到 rw 模式。\n"
                 "如需开启，请在服务端 .env 中设置 AGENT_ALLOW_MODE_SWITCH=true。",
@@ -408,7 +417,9 @@ class BotGateway:
 
         await self._agent_manager.set_capabilities(msg.platform, msg.chat_id, want_rw)
         new_mode = "读写/命令执行 (rw)" if want_rw else "只读安全 (ro)"
-        await channel.send_text(
+        await self._retry_send(
+            channel,
+            channel.send_text,
             msg.chat_id,
             f"已切换权限模式为：{new_mode}（已重置上下文，下一条消息生效）。",
         )
@@ -419,7 +430,9 @@ class BotGateway:
         info = self._agent_manager.get_session_status(msg.platform, msg.chat_id)
         current_ws = ", ".join(info["workspaces"]) if info["workspaces"] else "未限制"
         if not arg:
-            await channel.send_text(
+            await self._retry_send(
+                channel,
+                channel.send_text,
                 msg.chat_id,
                 f"当前工作区：{current_ws}\n"
                 "切换示例：/ws ~/projects/my-app（多个路径用逗号分隔）",
@@ -495,7 +508,9 @@ class BotGateway:
     async def _cmd_id(
         self, channel: BaseChannel, msg: IncomingMessage, _arg: str
     ) -> None:
-        await channel.send_text(
+        await self._retry_send(
+            channel,
+            channel.send_text,
             msg.chat_id,
             f"platform: {msg.platform}\nuser_id: {msg.user_id}\nchat_id: {msg.chat_id}",
         )

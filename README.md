@@ -57,4 +57,12 @@
 | `/id` | 查看当前 `user_id` 与 `chat_id` |
 | `/help` | 查看命令帮助 |
 
+---
+
+## 运行单元测试
+
+```bash
+bot_gateway/.venv/bin/python -m unittest discover -s tests -v
+```
+
 更多技术细节与目录结构见 [bot_gateway/README.md](bot_gateway/README.md)。
