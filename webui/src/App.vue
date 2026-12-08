@@ -24,7 +24,6 @@ const overview = ref({
   system_instructions: '',
 })
 
-// Chat state
 const chatInput = ref('')
 const chatSending = ref(false)
 const uploading = ref(false)
@@ -32,19 +31,11 @@ const dragging = ref(false)
 const toolNote = ref('')
 const chatBoxRef = ref(null)
 const fileInputRef = ref(null)
+const textareaRef = ref(null)
 const pendingAttachments = ref([])
-const messages = ref([
-  {
-    role: 'assistant',
-    content: '哼、连网页端也要来找我吗？有什么事快说，本喵忙着晒太阳呢喵~',
-    attachments: [],
-  },
-])
+const messages = ref([])
 
-// Sessions state
 const sessions = ref([])
-
-// Settings state
 const formConfig = ref({
   system_instructions: '',
   default_model: '',
@@ -52,11 +43,16 @@ const formConfig = ref({
   workspacesText: '',
 })
 
-// Logs state
 const logLines = ref([])
 const logFilter = ref('')
 const autoRefreshLogs = ref(true)
 let logTimer = null
+
+const QUICK_PROMPTS = [
+  '在干嘛呢，小橘？',
+  '帮我看看当前工作区有什么文件',
+  '用 Python 写一个快速排序并解释复杂度',
+]
 
 const SOUL_PRESETS = {
   catgirl:
@@ -158,6 +154,13 @@ function scrollToBottom() {
   })
 }
 
+function autoResizeTextarea() {
+  const el = textareaRef.value
+  if (!el) return
+  el.style.height = 'auto'
+  el.style.height = `${Math.min(el.scrollHeight, 140)}px`
+}
+
 async function uploadFiles(fileList) {
   if (!fileList || fileList.length === 0) return
   uploading.value = true
@@ -215,20 +218,37 @@ function removePendingAttachment(idx) {
   pendingAttachments.value.splice(idx, 1)
 }
 
+function onComposerKeydown(e) {
+  if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
+    e.preventDefault()
+    sendChat()
+  }
+}
+
+function useQuickPrompt(text) {
+  chatInput.value = text
+  sendChat()
+}
+
 async function sendChat() {
   const text = chatInput.value.trim()
   const atts = [...pendingAttachments.value]
   if ((!text && atts.length === 0) || chatSending.value) return
 
   chatInput.value = ''
+  nextTick(autoResizeTextarea)
   pendingAttachments.value = []
   messages.value.push({
     role: 'user',
     content: text,
     attachments: atts,
   })
-  const assistantMsg = { role: 'assistant', content: '⏳ 思考中...', attachments: [] }
-  messages.value.push(assistantMsg)
+  messages.value.push({
+    role: 'assistant',
+    content: '',
+    streaming: true,
+    attachments: [],
+  })
   const msgIdx = messages.value.length - 1
   chatSending.value = true
   toolNote.value = ''
@@ -280,10 +300,12 @@ async function sendChat() {
           } else if (currentEvent === 'done') {
             messages.value[msgIdx].content = payload.reply || '（无文本输出）'
             messages.value[msgIdx].attachments = payload.attachments || []
+            messages.value[msgIdx].streaming = false
             toolNote.value = ''
             scrollToBottom()
           } else if (currentEvent === 'error') {
             messages.value[msgIdx].content = `出错：${payload.message}`
+            messages.value[msgIdx].streaming = false
             toolNote.value = ''
           }
         }
@@ -291,7 +313,9 @@ async function sendChat() {
     }
   } catch (err) {
     messages.value[msgIdx].content = `请求异常：${err.message}`
+    messages.value[msgIdx].streaming = false
   } finally {
+    if (messages.value[msgIdx]) messages.value[msgIdx].streaming = false
     chatSending.value = false
     toolNote.value = ''
     loadSessions().catch(() => {})
@@ -318,9 +342,9 @@ async function resetWebSession() {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ reset: true }),
     })
-    messages.value = [{ role: 'assistant', content: '已开启新对话，说吧，又有什么事？', attachments: [] }]
+    messages.value = []
     await loadSessions()
-    showToast('网页会话已重置')
+    showToast('已开启新对话')
   } catch (e) {
     showToast(e.message)
   }
@@ -360,7 +384,7 @@ async function saveGlobalConfig() {
       }),
     })
     await loadOverview()
-    showToast('全局配置已保存并立即生效')
+    showToast('配置已保存并立即生效')
   } catch (e) {
     showToast(e.message)
   }
@@ -392,824 +416,1431 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div class="layout">
-    <!-- Sidebar -->
+  <div class="shell">
+    <!-- Desktop Sidebar -->
     <aside class="sidebar">
       <div class="brand">
-        <div class="brand-badge">🐾</div>
+        <div class="brand-mark">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M12 3l2.5 5.5L20 11l-5.5 2.5L12 19l-2.5-5.5L4 11l5.5-2.5L12 3z" />
+          </svg>
+        </div>
         <div>
-          <div class="brand-title">AntigravityChatBot</div>
-          <div class="brand-sub">v{{ overview.version }} · {{ overview.backend.toUpperCase() }}</div>
+          <div class="brand-name">Antigravity</div>
+          <div class="brand-sub">ChatBot · v{{ overview.version }}</div>
         </div>
       </div>
 
       <nav class="nav">
-        <button :class="['nav-btn', { active: activeTab === 'chat' }]" @click="activeTab = 'chat'">
-          💬 网页聊天
+        <button :class="['nav-item', { active: activeTab === 'chat' }]" @click="activeTab = 'chat'">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
+            <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+          </svg>
+          <span>对话</span>
         </button>
-        <button :class="['nav-btn', { active: activeTab === 'sessions' }]" @click="activeTab = 'sessions'">
-          🧩 会话管理
+        <button :class="['nav-item', { active: activeTab === 'sessions' }]" @click="activeTab = 'sessions'">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
+            <rect x="3" y="3" width="7" height="7" rx="1.5" />
+            <rect x="14" y="3" width="7" height="7" rx="1.5" />
+            <rect x="3" y="14" width="7" height="7" rx="1.5" />
+            <rect x="14" y="14" width="7" height="7" rx="1.5" />
+          </svg>
+          <span>会话</span>
         </button>
-        <button :class="['nav-btn', { active: activeTab === 'settings' }]" @click="activeTab = 'settings'">
-          🎭 Soul & 配置
+        <button :class="['nav-item', { active: activeTab === 'settings' }]" @click="activeTab = 'settings'">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
+            <circle cx="12" cy="12" r="3" />
+            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.79 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
+          </svg>
+          <span>Soul & 设置</span>
         </button>
-        <button :class="['nav-btn', { active: activeTab === 'logs' }]" @click="activeTab = 'logs'">
-          📜 实时日志
+        <button :class="['nav-item', { active: activeTab === 'logs' }]" @click="activeTab = 'logs'">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
+            <polyline points="4 17 10 11 4 5" />
+            <line x1="12" y1="19" x2="20" y2="19" />
+          </svg>
+          <span>日志</span>
         </button>
       </nav>
 
       <div class="sidebar-footer">
-        <div class="status-label">在线通道</div>
-        <div class="pill-group">
-          <span v-for="ch in overview.channels" :key="ch" class="pill pill-green">● {{ ch }}</span>
-          <span class="pill pill-blue">● webui</span>
+        <div class="meta-row">
+          <span class="meta-k">后端</span>
+          <span class="meta-v">{{ overview.backend.toUpperCase() }}</span>
         </div>
-        <div class="status-label" style="margin-top: 10px">
-          权限：<strong class="accent">{{ overview.permission_mode }}</strong>
+        <div class="meta-row">
+          <span class="meta-k">权限</span>
+          <span class="meta-v accent-text">{{ overview.permission_mode }}</span>
+        </div>
+        <div class="channel-dots">
+          <span v-for="ch in overview.channels" :key="ch" class="dot-tag">
+            <i class="dot green" />{{ ch }}
+          </span>
+          <span class="dot-tag"><i class="dot blue" />web</span>
         </div>
       </div>
     </aside>
 
-    <!-- Main Area -->
-    <main class="main">
+    <!-- Main Workspace -->
+    <div class="workspace">
+      <!-- Mobile Header -->
+      <header class="mobile-header">
+        <div class="mobile-brand">
+          <span class="brand-mark sm">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M12 3l2.5 5.5L20 11l-5.5 2.5L12 19l-2.5-5.5L4 11l5.5-2.5L12 3z" />
+            </svg>
+          </span>
+          <span>Antigravity</span>
+          <span class="badge-mode">{{ overview.permission_mode }}</span>
+        </div>
+        <div class="mobile-actions">
+          <button v-if="activeTab === 'chat'" class="icon-btn" title="新建对话" @click="resetWebSession">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <line x1="12" y1="5" x2="12" y2="19" />
+              <line x1="5" y1="12" x2="19" y2="12" />
+            </svg>
+          </button>
+        </div>
+      </header>
+
       <!-- Auth Banner -->
-      <div v-if="needAuth" class="auth-card">
-        <span>此 WebUI 已开启 Token 保护，请输入 WEBUI_TOKEN：</span>
-        <input v-model="token" type="password" placeholder="输入 Token..." class="input-sm" />
-        <button class="btn-primary" @click="saveTokenAndReload">验证</button>
+      <div v-if="needAuth" class="auth-banner">
+        <span>已启用 Token 保护</span>
+        <input v-model="token" type="password" placeholder="输入 WEBUI_TOKEN" class="input-compact" />
+        <button class="btn-accent sm" @click="saveTokenAndReload">验证</button>
       </div>
 
       <!-- Tab 1: Chat -->
       <section
         v-show="activeTab === 'chat'"
-        :class="['panel', 'chat-panel', { dragging }]"
+        :class="['view', 'chat-view', { dragging }]"
         @dragover.prevent="dragging = true"
         @dragleave.prevent="dragging = false"
         @drop.prevent="onDrop"
       >
-        <header class="panel-header">
-          <div>
-            <h2>网页实时对话</h2>
-            <span class="sub">支持 Markdown 渲染 · 图片/文件拖拽或粘贴上传 · SSE 流式输出</span>
+        <div class="view-topbar desktop-only">
+          <div class="topbar-left">
+            <h1>对话</h1>
+            <span v-if="toolNote" class="tool-pill">
+              <span class="pulse" />{{ toolNote }}
+            </span>
           </div>
-          <div class="header-actions">
-            <span v-if="toolNote" class="tool-badge">{{ toolNote }}</span>
-            <button v-if="chatSending" class="btn-danger" @click="stopChat">停止</button>
-            <button class="btn-ghost" @click="resetWebSession">新建对话</button>
+          <div class="topbar-right">
+            <button v-if="chatSending" class="btn-stop" @click="stopChat">停止生成</button>
+            <button class="btn-subtle" @click="resetWebSession">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <line x1="12" y1="5" x2="12" y2="19" />
+                <line x1="5" y1="12" x2="19" y2="12" />
+              </svg>
+              新对话
+            </button>
           </div>
-        </header>
+        </div>
 
-        <div ref="chatBoxRef" class="chat-messages">
-          <div v-for="(m, idx) in messages" :key="idx" :class="['msg-row', m.role]">
-            <div class="avatar">{{ m.role === 'user' ? '🧑' : '🐱' }}</div>
-            <div class="bubble">
-              <div v-if="m.role === 'assistant'" class="md-body" v-html="renderMarkdown(m.content)"></div>
-              <div v-else-if="m.content" class="plain-user">{{ m.content }}</div>
+        <div ref="chatBoxRef" class="chat-scroll">
+          <!-- Empty Welcome State -->
+          <div v-if="messages.length === 0" class="welcome">
+            <div class="welcome-orb">
+              <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+                <path d="M12 3l2.5 5.5L20 11l-5.5 2.5L12 19l-2.5-5.5L4 11l5.5-2.5L12 3z" />
+              </svg>
+            </div>
+            <h2>有什么可以帮你的？</h2>
+            <p>支持流式回复、Markdown 排版、图片与文件分析</p>
+            <div class="quick-chips">
+              <button
+                v-for="qp in QUICK_PROMPTS"
+                :key="qp"
+                class="quick-chip"
+                @click="useQuickPrompt(qp)"
+              >
+                {{ qp }}
+              </button>
+            </div>
+          </div>
 
-              <div v-if="m.attachments && m.attachments.length" class="att-list">
-                <template v-for="att in m.attachments" :key="att.id">
-                  <a
-                    v-if="att.kind === 'image'"
-                    :href="withTokenUrl(att.url)"
-                    target="_blank"
-                    class="att-img-link"
-                  >
-                    <img :src="withTokenUrl(att.url)" :alt="att.filename" class="att-img" />
-                  </a>
-                  <a
-                    v-else
-                    :href="withTokenUrl(att.url)"
-                    :download="att.filename"
-                    class="att-file-card"
-                  >
-                    📄 {{ att.filename }}
-                  </a>
-                </template>
+          <!-- Message Stream -->
+          <div v-else class="chat-container">
+            <div v-for="(m, idx) in messages" :key="idx" :class="['msg', m.role]">
+              <div v-if="m.role === 'assistant'" class="bot-avatar">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <path d="M12 3l2.5 5.5L20 11l-5.5 2.5L12 19l-2.5-5.5L4 11l5.5-2.5L12 3z" />
+                </svg>
+              </div>
+              <div class="msg-body">
+                <div v-if="m.role === 'assistant'" class="md-content">
+                  <div v-if="m.streaming && !m.content" class="thinking">
+                    <span /><span /><span />
+                  </div>
+                  <div v-else v-html="renderMarkdown(m.content)" />
+                </div>
+                <div v-else-if="m.content" class="user-text">{{ m.content }}</div>
+
+                <div v-if="m.attachments && m.attachments.length" class="att-grid">
+                  <template v-for="att in m.attachments" :key="att.id">
+                    <a
+                      v-if="att.kind === 'image'"
+                      :href="withTokenUrl(att.url)"
+                      target="_blank"
+                      class="att-img-wrap"
+                    >
+                      <img :src="withTokenUrl(att.url)" :alt="att.filename" />
+                    </a>
+                    <a
+                      v-else
+                      :href="withTokenUrl(att.url)"
+                      :download="att.filename"
+                      class="att-file-pill"
+                    >
+                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+                        <polyline points="14 2 14 8 20 8" />
+                      </svg>
+                      <span>{{ att.filename }}</span>
+                    </a>
+                  </template>
+                </div>
               </div>
             </div>
           </div>
         </div>
 
-        <div v-if="pendingAttachments.length" class="pending-bar">
-          <div v-for="(att, idx) in pendingAttachments" :key="att.id" class="pending-chip">
-            <img v-if="att.kind === 'image'" :src="withTokenUrl(att.url)" class="pending-thumb" />
-            <span>{{ att.filename }}</span>
-            <button type="button" class="chip-close" @click="removePendingAttachment(idx)">×</button>
+        <!-- Floating Composer -->
+        <div class="composer-wrap">
+          <div v-if="toolNote" class="mobile-tool-pill mobile-only">
+            <span class="pulse" />{{ toolNote }}
+          </div>
+          <div class="composer">
+            <div v-if="pendingAttachments.length" class="pending-strip">
+              <div v-for="(att, idx) in pendingAttachments" :key="att.id" class="pending-item">
+                <img v-if="att.kind === 'image'" :src="withTokenUrl(att.url)" />
+                <span v-else class="file-dot">FILE</span>
+                <span class="pending-name">{{ att.filename }}</span>
+                <button type="button" class="remove-btn" @click="removePendingAttachment(idx)">×</button>
+              </div>
+            </div>
+
+            <div class="composer-row">
+              <input
+                ref="fileInputRef"
+                type="file"
+                multiple
+                hidden
+                @change="onFilePicked"
+              />
+              <button
+                type="button"
+                class="icon-btn"
+                title="上传图片或文件"
+                :disabled="uploading || chatSending"
+                @click="fileInputRef?.click()"
+              >
+                <svg v-if="!uploading" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
+                  <path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48" />
+                </svg>
+                <span v-else class="spin-dot" />
+              </button>
+
+              <textarea
+                ref="textareaRef"
+                v-model="chatInput"
+                rows="1"
+                placeholder="发送消息、粘贴截图或拖拽文件..."
+                :disabled="chatSending"
+                @input="autoResizeTextarea"
+                @keydown="onComposerKeydown"
+                @paste="onPaste"
+              />
+
+              <button
+                v-if="chatSending"
+                type="button"
+                class="send-btn stop"
+                title="停止生成"
+                @click="stopChat"
+              >
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor">
+                  <rect x="6" y="6" width="12" height="12" rx="2" />
+                </svg>
+              </button>
+              <button
+                v-else
+                type="button"
+                class="send-btn"
+                :disabled="!chatInput.trim() && pendingAttachments.length === 0"
+                title="发送 (Enter)"
+                @click="sendChat"
+              >
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3">
+                  <line x1="12" y1="19" x2="12" y2="5" />
+                  <polyline points="5 12 12 5 19 12" />
+                </svg>
+              </button>
+            </div>
           </div>
         </div>
-
-        <form class="chat-input-bar" @submit.prevent="sendChat">
-          <input
-            ref="fileInputRef"
-            type="file"
-            multiple
-            style="display: none"
-            @change="onFilePicked"
-          />
-          <button
-            type="button"
-            class="btn-ghost btn-upload"
-            title="上传图片或文件"
-            :disabled="uploading || chatSending"
-            @click="fileInputRef?.click()"
-          >
-            {{ uploading ? '⏳' : '📎' }}
-          </button>
-          <input
-            v-model="chatInput"
-            type="text"
-            placeholder="和小橘聊点什么，支持粘贴/拖拽图片与文件..."
-            :disabled="chatSending"
-            @paste="onPaste"
-          />
-          <button
-            type="submit"
-            class="btn-primary"
-            :disabled="chatSending || (!chatInput.trim() && pendingAttachments.length === 0)"
-          >
-            {{ chatSending ? '生成中...' : '发送' }}
-          </button>
-        </form>
       </section>
 
       <!-- Tab 2: Sessions -->
-      <section v-show="activeTab === 'sessions'" class="panel">
-        <header class="panel-header">
-          <div>
-            <h2>跨平台会话管理</h2>
-            <span class="sub">微信 / Telegram / WebUI 统一会话状态与权限控制</span>
+      <section v-show="activeTab === 'sessions'" class="view scroll-view">
+        <div class="view-topbar">
+          <div class="topbar-left">
+            <h1>会话管理</h1>
           </div>
-          <button class="btn-ghost" @click="loadSessions">刷新</button>
-        </header>
+          <button class="btn-subtle" @click="loadSessions">刷新</button>
+        </div>
 
-        <div class="session-grid">
-          <div v-if="sessions.length === 0" class="empty">暂无持久化会话记录。</div>
-          <div v-for="s in sessions" :key="`${s.platform}:${s.chat_id}`" class="session-card">
-            <div class="session-top">
-              <span class="pill pill-blue">{{ s.platform }}</span>
-              <span class="session-id">{{ s.chat_id }}</span>
-              <span :class="['pill', s.active ? 'pill-green' : '']">{{ s.active ? '活跃' : '待唤醒' }}</span>
-            </div>
-            <div class="session-meta">
-              <div><strong>模型：</strong>{{ s.model || '默认' }}</div>
-              <div><strong>权限：</strong>{{ s.permission_mode }}</div>
-              <div><strong>工作区：</strong>{{ (s.workspaces || []).join(', ') || '默认' }}</div>
-              <div><strong>Conversation ID：</strong><code>{{ s.conversation_id || '新会话' }}</code></div>
-            </div>
-            <div class="session-actions">
-              <select
-                :value="s.permission_mode"
-                @change="updateSession(s, { permission_mode: $event.target.value })"
-              >
-                <option value="ro">ro (只读)</option>
-                <option value="rw">rw (读写)</option>
-                <option value="turbo">turbo (全自动)</option>
-              </select>
-              <button class="btn-ghost" @click="updateSession(s, { reset: true })">重置上下文</button>
+        <div class="content-wrap">
+          <div v-if="sessions.length === 0" class="empty-box">暂无持久化会话记录</div>
+          <div class="cards-grid">
+            <div v-for="s in sessions" :key="`${s.platform}:${s.chat_id}`" class="card">
+              <div class="card-head">
+                <span class="tag blue">{{ s.platform }}</span>
+                <span class="card-id">{{ s.chat_id }}</span>
+                <span :class="['tag', s.active ? 'green' : '']">{{ s.active ? '活跃' : '待唤醒' }}</span>
+              </div>
+              <div class="card-kv">
+                <div><span>模型</span><b>{{ s.model || '默认' }}</b></div>
+                <div><span>权限</span><b>{{ s.permission_mode }}</b></div>
+                <div><span>工作区</span><b>{{ (s.workspaces || []).join(', ') || '默认' }}</b></div>
+                <div><span>会话 ID</span><code>{{ s.conversation_id ? s.conversation_id.slice(0, 14) + '…' : '新会话' }}</code></div>
+              </div>
+              <div class="card-foot">
+                <select
+                  :value="s.permission_mode"
+                  @change="updateSession(s, { permission_mode: $event.target.value })"
+                >
+                  <option value="ro">ro · 只读</option>
+                  <option value="rw">rw · 读写</option>
+                  <option value="turbo">turbo · 全自动</option>
+                </select>
+                <button class="btn-subtle" @click="updateSession(s, { reset: true })">重置</button>
+              </div>
             </div>
           </div>
         </div>
       </section>
 
-      <!-- Tab 3: Settings & Soul -->
-      <section v-show="activeTab === 'settings'" class="panel">
-        <header class="panel-header">
-          <div>
-            <h2>Soul 人设与全局配置</h2>
-            <span class="sub">修改后自动写入 bot_gateway/.env 并实时生效</span>
+      <!-- Tab 3: Soul & Settings -->
+      <section v-show="activeTab === 'settings'" class="view scroll-view">
+        <div class="view-topbar">
+          <div class="topbar-left">
+            <h1>Soul & 配置</h1>
           </div>
-          <button class="btn-primary" @click="saveGlobalConfig">保存配置</button>
-        </header>
+          <button class="btn-accent" @click="saveGlobalConfig">保存生效</button>
+        </div>
 
-        <div class="settings-form">
-          <div class="field">
-            <div class="field-label">
-              <span>Soul 系统人设 (AGENT_SYSTEM_INSTRUCTIONS)</span>
-              <div class="preset-btns">
-                <button type="button" class="btn-xs" @click="formConfig.system_instructions = SOUL_PRESETS.catgirl">
-                  🐱 傲娇猫娘（小橘）
-                </button>
-                <button type="button" class="btn-xs" @click="formConfig.system_instructions = SOUL_PRESETS.architect">
-                  🧠 严谨架构师
-                </button>
+        <div class="content-wrap narrow">
+          <div class="form-card">
+            <div class="form-group">
+              <div class="group-head">
+                <label>Soul 系统人设</label>
+                <div class="preset-row">
+                  <button type="button" class="btn-chip" @click="formConfig.system_instructions = SOUL_PRESETS.catgirl">
+                    傲娇猫娘 · 小橘
+                  </button>
+                  <button type="button" class="btn-chip" @click="formConfig.system_instructions = SOUL_PRESETS.architect">
+                    严谨架构师
+                  </button>
+                </div>
+              </div>
+              <textarea v-model="formConfig.system_instructions" rows="5" />
+            </div>
+
+            <div class="form-grid-2">
+              <div class="form-group">
+                <label>默认模型</label>
+                <input v-model="formConfig.default_model" list="common-models" placeholder="留空走默认" />
+                <datalist id="common-models">
+                  <option v-for="m in overview.common_models" :key="m" :value="m" />
+                </datalist>
+              </div>
+
+              <div class="form-group">
+                <label>默认权限模式</label>
+                <select v-model="formConfig.permission_mode">
+                  <option value="ro">ro · 只读安全</option>
+                  <option value="rw">rw · 读写编辑</option>
+                  <option value="turbo">turbo · 全自动免确认</option>
+                </select>
               </div>
             </div>
-            <textarea v-model="formConfig.system_instructions" rows="5"></textarea>
-          </div>
 
-          <div class="field-row">
-            <div class="field">
-              <label>默认模型 (留空走默认)</label>
-              <input v-model="formConfig.default_model" list="common-models" placeholder="如 Gemini 4 Hydrogen (Medium)" />
-              <datalist id="common-models">
-                <option v-for="m in overview.common_models" :key="m" :value="m" />
-              </datalist>
+            <div class="form-group">
+              <label>默认工作区路径（逗号分隔）</label>
+              <input v-model="formConfig.workspacesText" placeholder="/Users/yourname/projects/app" />
             </div>
-
-            <div class="field">
-              <label>默认权限模式</label>
-              <select v-model="formConfig.permission_mode">
-                <option value="ro">ro — 只读安全</option>
-                <option value="rw">rw — 读写与编辑</option>
-                <option value="turbo">turbo — 全自动免确认</option>
-              </select>
-            </div>
-          </div>
-
-          <div class="field">
-            <label>默认工作区路径（多个用英文逗号分隔）</label>
-            <input v-model="formConfig.workspacesText" placeholder="/Users/yourname/projects/app" />
           </div>
         </div>
       </section>
 
       <!-- Tab 4: Logs -->
-      <section v-show="activeTab === 'logs'" class="panel">
-        <header class="panel-header">
-          <div>
-            <h2>网关运行日志</h2>
-            <span class="sub">最近 150 行日志（gateway.log）</span>
+      <section v-show="activeTab === 'logs'" class="view">
+        <div class="view-topbar">
+          <div class="topbar-left">
+            <h1>运行日志</h1>
           </div>
-          <div class="header-actions">
-            <input v-model="logFilter" class="input-sm" placeholder="关键词过滤..." />
-            <label class="checkbox-label">
-              <input v-model="autoRefreshLogs" type="checkbox" /> 自动刷新
+          <div class="topbar-right">
+            <input v-model="logFilter" class="input-compact" placeholder="过滤..." />
+            <label class="toggle">
+              <input v-model="autoRefreshLogs" type="checkbox" />
+              <span>自动</span>
             </label>
-            <button class="btn-ghost" @click="loadLogs">刷新</button>
+            <button class="btn-subtle" @click="loadLogs">刷新</button>
           </div>
-        </header>
+        </div>
 
-        <pre class="log-box"><div v-for="(line, i) in filteredLogs" :key="i" :class="logClass(line)">{{ line }}</div></pre>
+        <div class="log-container">
+          <pre class="log-pre"><div v-for="(line, i) in filteredLogs" :key="i" :class="logClass(line)">{{ line }}</div></pre>
+        </div>
       </section>
-    </main>
 
-    <div v-if="toast" class="toast">{{ toast }}</div>
+      <!-- Mobile Bottom Tab Bar -->
+      <nav class="mobile-tabbar">
+        <button :class="['tab-btn', { active: activeTab === 'chat' }]" @click="activeTab = 'chat'">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
+            <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+          </svg>
+          <span>对话</span>
+        </button>
+        <button :class="['tab-btn', { active: activeTab === 'sessions' }]" @click="activeTab = 'sessions'">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
+            <rect x="3" y="3" width="7" height="7" rx="1.5" />
+            <rect x="14" y="3" width="7" height="7" rx="1.5" />
+            <rect x="3" y="14" width="7" height="7" rx="1.5" />
+            <rect x="14" y="14" width="7" height="7" rx="1.5" />
+          </svg>
+          <span>会话</span>
+        </button>
+        <button :class="['tab-btn', { active: activeTab === 'settings' }]" @click="activeTab = 'settings'">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
+            <circle cx="12" cy="12" r="3" />
+            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.79 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
+          </svg>
+          <span>设置</span>
+        </button>
+        <button :class="['tab-btn', { active: activeTab === 'logs' }]" @click="activeTab = 'logs'">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
+            <polyline points="4 17 10 11 4 5" />
+            <line x1="12" y1="19" x2="20" y2="19" />
+          </svg>
+          <span>日志</span>
+        </button>
+      </nav>
+    </div>
+
+    <transition name="fade">
+      <div v-if="toast" class="toast">{{ toast }}</div>
+    </transition>
   </div>
 </template>
 
 <style scoped>
-.layout {
+.shell {
   display: flex;
-  height: 100vh;
+  height: 100%;
+  width: 100%;
   overflow: hidden;
 }
 
+/* Sidebar */
 .sidebar {
-  width: 248px;
+  width: 236px;
   flex-shrink: 0;
-  background: rgba(13, 18, 30, 0.92);
+  background: var(--bg-elevated);
   border-right: 1px solid var(--border);
   display: flex;
   flex-direction: column;
-  padding: 20px 16px;
+  padding: 20px 14px;
 }
 
 .brand {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 11px;
+  padding: 0 6px;
   margin-bottom: 24px;
 }
 
-.brand-badge {
-  width: 40px;
-  height: 40px;
-  border-radius: 12px;
-  background: var(--accent-soft);
-  border: 1px solid rgba(249, 115, 22, 0.4);
+.brand-mark {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  background: linear-gradient(135deg, rgba(249, 115, 22, 0.24), rgba(249, 115, 22, 0.06));
+  border: 1px solid rgba(249, 115, 22, 0.35);
+  color: var(--accent-hover);
   display: grid;
   place-items: center;
-  font-size: 20px;
 }
 
-.brand-title {
-  font-weight: 700;
-  font-size: 15px;
+.brand-mark.sm {
+  width: 26px;
+  height: 26px;
+  border-radius: 8px;
+}
+
+.brand-name {
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
 }
 
 .brand-sub {
-  font-size: 12px;
-  color: var(--muted);
-  margin-top: 2px;
+  font-size: 11.5px;
+  color: var(--text-muted);
+  margin-top: 1px;
 }
 
 .nav {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 4px;
   flex: 1;
 }
 
-.nav-btn {
-  text-align: left;
-  padding: 10px 12px;
-  border-radius: 10px;
+.nav-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 12px;
+  border-radius: var(--radius-md);
   border: 1px solid transparent;
   background: transparent;
+  color: var(--text-secondary);
+  font-size: 13.5px;
+  font-weight: 500;
   cursor: pointer;
-  font-size: 14px;
-  color: var(--muted);
-  transition: all 0.15s;
+  transition: all 0.15s ease;
 }
 
-.nav-btn:hover {
+.nav-item:hover {
   background: rgba(255, 255, 255, 0.04);
   color: var(--text);
 }
 
-.nav-btn.active {
-  background: var(--accent-soft);
-  border-color: rgba(249, 115, 22, 0.35);
-  color: #fff;
-  font-weight: 600;
+.nav-item.active {
+  background: rgba(255, 255, 255, 0.07);
+  border-color: var(--border);
+  color: var(--text);
 }
 
 .sidebar-footer {
   border-top: 1px solid var(--border);
-  padding-top: 14px;
+  padding: 14px 6px 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
   font-size: 12px;
-  color: var(--muted);
 }
 
-.status-label {
-  margin-bottom: 6px;
+.meta-row {
+  display: flex;
+  justify-content: space-between;
+  color: var(--text-muted);
 }
 
-.pill-group {
+.meta-v {
+  color: var(--text-secondary);
+  font-weight: 500;
+}
+
+.accent-text {
+  color: var(--accent-hover);
+}
+
+.channel-dots {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
+  margin-top: 4px;
 }
 
-.pill {
-  padding: 2px 8px;
+.dot-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 8px;
   border-radius: 999px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid var(--border);
   font-size: 11px;
-  background: rgba(148, 163, 184, 0.14);
-  color: var(--text);
+  color: var(--text-secondary);
 }
 
-.pill-green {
-  background: rgba(34, 197, 94, 0.15);
-  color: #86efac;
+.dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
 }
 
-.pill-blue {
-  background: rgba(56, 189, 248, 0.15);
-  color: #7dd3fc;
+.dot.green {
+  background: var(--green);
+  box-shadow: 0 0 6px rgba(34, 197, 94, 0.6);
 }
 
-.accent {
-  color: var(--accent);
+.dot.blue {
+  background: var(--blue);
 }
 
-.main {
+/* Workspace */
+.workspace {
   flex: 1;
-  padding: 20px;
-  overflow: hidden;
+  min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  height: 100%;
+  position: relative;
 }
 
-.auth-card {
+.mobile-header,
+.mobile-tabbar,
+.mobile-only {
+  display: none;
+}
+
+.auth-banner {
+  margin: 12px 20px 0;
+  padding: 10px 14px;
+  border-radius: var(--radius-md);
+  background: rgba(239, 68, 68, 0.12);
+  border: 1px solid rgba(239, 68, 68, 0.3);
   display: flex;
   align-items: center;
   gap: 10px;
-  background: rgba(239, 68, 68, 0.14);
-  border: 1px solid rgba(239, 68, 68, 0.4);
-  padding: 10px 14px;
-  border-radius: 10px;
   font-size: 13px;
 }
 
-.panel {
+.view {
   flex: 1;
-  background: var(--panel);
-  backdrop-filter: blur(12px);
-  border: 1px solid var(--border);
-  border-radius: 16px;
+  min-height: 0;
   display: flex;
   flex-direction: column;
-  overflow: hidden;
 }
 
-.panel.dragging {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 2px var(--accent-soft);
+.view.dragging::after {
+  content: '松开即可上传文件到对话';
+  position: absolute;
+  inset: 14px;
+  border-radius: var(--radius-lg);
+  border: 2px dashed var(--accent);
+  background: rgba(9, 9, 11, 0.85);
+  display: grid;
+  place-items: center;
+  font-size: 15px;
+  font-weight: 500;
+  color: var(--accent-hover);
+  z-index: 20;
+  pointer-events: none;
 }
 
-.panel-header {
-  padding: 16px 20px;
+.view-topbar {
+  height: 58px;
+  padding: 0 24px;
   border-bottom: 1px solid var(--border);
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-shrink: 0;
+}
+
+.topbar-left {
+  display: flex;
+  align-items: center;
   gap: 12px;
 }
 
-.panel-header h2 {
+.view-topbar h1 {
   margin: 0;
-  font-size: 16px;
+  font-size: 15px;
+  font-weight: 600;
 }
 
-.sub {
-  font-size: 12px;
-  color: var(--muted);
-}
-
-.header-actions {
+.topbar-right {
   display: flex;
   align-items: center;
   gap: 8px;
 }
 
-.tool-badge {
-  font-size: 12px;
+.tool-pill,
+.mobile-tool-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
   padding: 4px 10px;
   border-radius: 999px;
-  background: rgba(56, 189, 248, 0.15);
+  background: rgba(56, 189, 248, 0.1);
+  border: 1px solid rgba(56, 189, 248, 0.25);
   color: #7dd3fc;
+  font-size: 12px;
 }
 
-.chat-messages {
+.pulse {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--blue);
+  animation: pulse 1.2s infinite;
+}
+
+@keyframes pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.3; }
+}
+
+/* Chat Area */
+.chat-scroll {
   flex: 1;
-  padding: 20px;
+  min-height: 0;
   overflow-y: auto;
+  padding: 24px 20px 16px;
+}
+
+.welcome {
+  max-width: 620px;
+  margin: 8vh auto 0;
+  text-align: center;
+  padding: 0 16px;
+}
+
+.welcome-orb {
+  width: 56px;
+  height: 56px;
+  margin: 0 auto 18px;
+  border-radius: 16px;
+  background: linear-gradient(135deg, rgba(249, 115, 22, 0.22), rgba(249, 115, 22, 0.04));
+  border: 1px solid rgba(249, 115, 22, 0.35);
+  color: var(--accent-hover);
+  display: grid;
+  place-items: center;
+}
+
+.welcome h2 {
+  margin: 0 0 8px;
+  font-size: 22px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+
+.welcome p {
+  margin: 0 0 24px;
+  font-size: 13.5px;
+  color: var(--text-muted);
+}
+
+.quick-chips {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+}
+
+.quick-chip {
+  padding: 8px 14px;
+  border-radius: 999px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  font-size: 13px;
+  color: var(--text-secondary);
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.quick-chip:hover {
+  border-color: var(--border-strong);
+  color: var(--text);
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.chat-container {
+  max-width: 780px;
+  margin: 0 auto;
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 22px;
 }
 
-.msg-row {
+.msg {
   display: flex;
-  gap: 10px;
-  max-width: 85%;
+  gap: 12px;
+  align-items: flex-start;
 }
 
-.msg-row.user {
-  align-self: flex-end;
-  flex-direction: row-reverse;
+.msg.user {
+  justify-content: flex-end;
 }
 
-.avatar {
-  width: 34px;
-  height: 34px;
-  border-radius: 10px;
-  background: rgba(255, 255, 255, 0.06);
+.bot-avatar {
+  width: 28px;
+  height: 28px;
+  border-radius: 9px;
+  background: var(--accent-soft);
+  border: 1px solid rgba(249, 115, 22, 0.3);
+  color: var(--accent-hover);
   display: grid;
   place-items: center;
   flex-shrink: 0;
+  margin-top: 2px;
 }
 
-.bubble {
-  padding: 10px 14px;
-  border-radius: 14px;
-  background: rgba(30, 41, 59, 0.9);
+.msg-body {
+  max-width: 85%;
+  min-width: 0;
+}
+
+.msg.user .msg-body {
+  background: var(--bg-surface);
   border: 1px solid var(--border);
-  line-height: 1.6;
-  font-size: 14px;
+  border-radius: 16px 16px 4px 16px;
+  padding: 10px 14px;
+}
+
+.msg.assistant .msg-body {
+  flex: 1;
+  max-width: 100%;
+  padding-top: 2px;
+}
+
+.user-text {
+  white-space: pre-wrap;
+  font-size: 14.5px;
+  line-height: 1.55;
   overflow-wrap: anywhere;
 }
 
-.plain-user {
-  white-space: pre-wrap;
+.thinking {
+  display: inline-flex;
+  gap: 5px;
+  padding: 8px 2px;
 }
 
-.msg-row.user .bubble {
-  background: var(--accent-soft);
-  border-color: rgba(249, 115, 22, 0.35);
+.thinking span {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--text-muted);
+  animation: bounce 1.1s infinite ease-in-out;
 }
 
-.md-body :deep(p) {
-  margin: 0 0 8px;
+.thinking span:nth-child(2) { animation-delay: 0.15s; }
+.thinking span:nth-child(3) { animation-delay: 0.3s; }
+
+@keyframes bounce {
+  0%, 80%, 100% { transform: scale(0.7); opacity: 0.4; }
+  40% { transform: scale(1); opacity: 1; }
 }
 
-.md-body :deep(p:last-child) {
+/* Markdown Styling */
+.md-content {
+  font-size: 14.5px;
+  line-height: 1.65;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.md-content :deep(p) {
+  margin: 0 0 10px;
+}
+
+.md-content :deep(p:last-child) {
   margin-bottom: 0;
 }
 
-.md-body :deep(h1),
-.md-body :deep(h2),
-.md-body :deep(h3) {
-  margin: 10px 0 6px;
-  font-size: 15px;
+.md-content :deep(h1),
+.md-content :deep(h2),
+.md-content :deep(h3) {
+  margin: 14px 0 8px;
+  font-size: 15.5px;
+  font-weight: 600;
 }
 
-.md-body :deep(pre) {
-  background: rgba(10, 14, 24, 0.95);
+.md-content :deep(pre) {
+  background: #0f0f13;
   border: 1px solid var(--border);
-  border-radius: 10px;
-  padding: 10px 12px;
+  border-radius: var(--radius-md);
+  padding: 12px 14px;
   overflow-x: auto;
-  font-size: 12.5px;
-  margin: 8px 0;
+  font-size: 13px;
+  line-height: 1.5;
+  margin: 10px 0;
 }
 
-.md-body :deep(code) {
-  background: rgba(148, 163, 184, 0.16);
-  padding: 1px 5px;
+.md-content :deep(code) {
+  background: rgba(255, 255, 255, 0.08);
+  padding: 2px 5px;
   border-radius: 5px;
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: 12.5px;
 }
 
-.md-body :deep(pre code) {
+.md-content :deep(pre code) {
   background: transparent;
   padding: 0;
 }
 
-.md-body :deep(ul),
-.md-body :deep(ol) {
-  margin: 6px 0;
+.md-content :deep(ul),
+.md-content :deep(ol) {
+  margin: 6px 0 10px;
   padding-left: 20px;
 }
 
-.md-body :deep(table) {
-  border-collapse: collapse;
+.md-content :deep(blockquote) {
   margin: 8px 0;
+  padding-left: 12px;
+  border-left: 2px solid var(--accent);
+  color: var(--text-secondary);
+}
+
+.md-content :deep(table) {
+  border-collapse: collapse;
+  margin: 10px 0;
   font-size: 13px;
+  width: 100%;
+  display: block;
+  overflow-x: auto;
 }
 
-.md-body :deep(th),
-.md-body :deep(td) {
+.md-content :deep(th),
+.md-content :deep(td) {
   border: 1px solid var(--border);
-  padding: 5px 10px;
+  padding: 6px 10px;
 }
 
-.md-body :deep(a) {
-  color: var(--blue);
+.md-content :deep(a) {
+  color: var(--accent-hover);
+  text-decoration: none;
 }
 
-.att-list {
+.md-content :deep(a:hover) {
+  text-decoration: underline;
+}
+
+/* Attachments */
+.att-grid {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
-  margin-top: 8px;
+  margin-top: 10px;
 }
 
-.att-img-link {
-  display: block;
-}
-
-.att-img {
-  max-width: 260px;
+.att-img-wrap img {
+  max-width: min(280px, 100%);
   max-height: 220px;
-  border-radius: 10px;
+  border-radius: var(--radius-md);
   border: 1px solid var(--border);
   object-fit: cover;
   display: block;
 }
 
-.att-file-card {
+.att-file-pill {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 6px 10px;
-  border-radius: 8px;
-  background: rgba(15, 23, 42, 0.8);
+  padding: 7px 11px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-elevated);
   border: 1px solid var(--border);
-  color: var(--blue);
+  color: var(--text-secondary);
   text-decoration: none;
   font-size: 12.5px;
 }
 
-.pending-bar {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  padding: 8px 20px 0;
+/* Composer */
+.composer-wrap {
+  padding: 8px 20px 18px;
+  flex-shrink: 0;
 }
 
-.pending-chip {
+.composer {
+  max-width: 780px;
+  margin: 0 auto;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-strong);
+  border-radius: 20px;
+  padding: 8px 10px;
+  box-shadow: 0 8px 30px rgba(0, 0, 0, 0.35);
+  transition: border-color 0.15s ease;
+}
+
+.composer:focus-within {
+  border-color: rgba(249, 115, 22, 0.5);
+}
+
+.pending-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 4px 4px 8px;
+}
+
+.pending-item {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  background: rgba(30, 41, 59, 0.9);
+  background: var(--bg-elevated);
   border: 1px solid var(--border);
   border-radius: 8px;
   padding: 4px 8px;
   font-size: 12px;
+  max-width: 200px;
 }
 
-.pending-thumb {
-  width: 22px;
-  height: 22px;
+.pending-item img {
+  width: 20px;
+  height: 20px;
   border-radius: 4px;
   object-fit: cover;
 }
 
-.chip-close {
-  background: transparent;
+.file-dot {
+  font-size: 10px;
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: rgba(56, 189, 248, 0.2);
+  color: #7dd3fc;
+}
+
+.pending-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.remove-btn {
+  background: none;
   border: none;
+  color: var(--text-muted);
   cursor: pointer;
-  color: var(--muted);
   font-size: 14px;
   padding: 0 2px;
 }
 
-.chat-input-bar {
+.composer-row {
   display: flex;
-  gap: 10px;
-  padding: 14px 20px;
-  border-top: 1px solid var(--border);
+  align-items: flex-end;
+  gap: 8px;
 }
 
-.btn-upload {
-  padding: 9px 12px;
-}
-
-.chat-input-bar input[type='text'],
-.field input,
-.field textarea,
-.field select,
-.session-actions select,
-.input-sm {
-  background: rgba(15, 23, 42, 0.85);
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  padding: 10px 12px;
-  font-size: 14px;
-  outline: none;
-}
-
-.chat-input-bar input[type='text'] {
+.composer-row textarea {
   flex: 1;
+  background: transparent;
+  border: none;
+  outline: none;
+  resize: none;
+  padding: 7px 4px;
+  font-size: 14.5px;
+  line-height: 1.45;
+  max-height: 140px;
 }
 
-.input-sm {
-  padding: 6px 10px;
-  font-size: 13px;
-}
-
-.btn-primary,
-.btn-ghost,
-.btn-danger,
-.btn-xs {
+.icon-btn {
+  width: 36px;
+  height: 36px;
   border-radius: 10px;
-  padding: 9px 16px;
-  font-size: 13px;
-  font-weight: 600;
+  border: none;
+  background: transparent;
+  color: var(--text-secondary);
+  display: grid;
+  place-items: center;
   cursor: pointer;
-  border: 1px solid transparent;
-  transition: opacity 0.15s;
+  flex-shrink: 0;
+  transition: background 0.15s;
 }
 
-.btn-primary {
+.icon-btn:hover {
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--text);
+}
+
+.send-btn {
+  width: 36px;
+  height: 36px;
+  border-radius: 12px;
+  border: none;
   background: var(--accent);
   color: #fff;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: opacity 0.15s, transform 0.1s;
 }
 
-.btn-primary:disabled {
-  opacity: 0.5;
+.send-btn:disabled {
+  opacity: 0.3;
   cursor: not-allowed;
 }
 
-.btn-ghost {
-  background: rgba(255, 255, 255, 0.05);
-  border-color: var(--border);
+.send-btn.stop {
+  background: var(--red);
 }
 
-.btn-danger {
-  background: rgba(239, 68, 68, 0.2);
-  border-color: rgba(239, 68, 68, 0.45);
-  color: #fca5a5;
+.spin-dot {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  border: 2px solid var(--text-muted);
+  border-top-color: var(--accent);
+  animation: spin 0.8s linear infinite;
 }
 
-.btn-xs {
-  padding: 4px 10px;
-  font-size: 12px;
-  background: rgba(255, 255, 255, 0.06);
-  border-color: var(--border);
+@keyframes spin {
+  to { transform: rotate(360deg); }
 }
 
-.session-grid {
-  padding: 20px;
+/* Other Views */
+.scroll-view {
   overflow-y: auto;
+}
+
+.content-wrap {
+  padding: 20px 24px 32px;
+}
+
+.content-wrap.narrow {
+  max-width: 760px;
+  width: 100%;
+  margin: 0 auto;
+}
+
+.cards-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
   gap: 14px;
 }
 
-.session-card {
-  background: rgba(15, 23, 42, 0.72);
+.card,
+.form-card {
+  background: var(--bg-elevated);
   border: 1px solid var(--border);
-  border-radius: 14px;
-  padding: 14px;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
+  border-radius: var(--radius-lg);
+  padding: 16px;
 }
 
-.session-top {
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.card-head {
   display: flex;
   align-items: center;
   gap: 8px;
 }
 
-.session-id {
-  font-size: 12px;
-  color: var(--muted);
+.card-id {
+  flex: 1;
+  font-size: 12.5px;
+  color: var(--text-secondary);
   overflow: hidden;
   text-overflow: ellipsis;
-  flex: 1;
 }
 
-.session-meta {
-  font-size: 12.5px;
-  color: var(--muted);
+.tag {
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  background: rgba(255, 255, 255, 0.07);
+  color: var(--text-secondary);
+}
+
+.tag.blue { background: rgba(56, 189, 248, 0.14); color: #7dd3fc; }
+.tag.green { background: rgba(34, 197, 94, 0.14); color: #86efac; }
+
+.card-kv {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 6px;
+  font-size: 12.5px;
 }
 
-.session-actions {
+.card-kv > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.card-kv span {
+  color: var(--text-muted);
+  flex-shrink: 0;
+}
+
+.card-kv b,
+.card-kv code {
+  color: var(--text-secondary);
+  font-weight: 500;
+  text-align: right;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.card-foot {
   display: flex;
   gap: 8px;
   margin-top: auto;
 }
 
-.session-actions select {
-  padding: 6px 10px;
-  font-size: 12px;
+.card-foot select {
   flex: 1;
 }
 
-.settings-form {
+.form-card {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
   padding: 20px;
-  overflow-y: auto;
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
 }
 
-.field {
+.form-group {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  flex: 1;
+  gap: 8px;
 }
 
-.field label,
-.field-label {
+.form-group label {
   font-size: 13px;
-  color: var(--muted);
+  color: var(--text-secondary);
+  font-weight: 500;
+}
+
+.group-head {
   display: flex;
   justify-content: space-between;
   align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
 }
 
-.preset-btns {
+.preset-row {
   display: flex;
   gap: 6px;
 }
 
-.field-row {
-  display: flex;
-  gap: 16px;
+.form-grid-2 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
 }
 
-.log-box {
-  flex: 1;
-  margin: 0;
-  padding: 16px 20px;
-  overflow: auto;
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 12px;
-  line-height: 1.5;
-  color: #cbd5e1;
+input,
+select,
+textarea {
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  padding: 10px 12px;
+  font-size: 13.5px;
+  outline: none;
 }
 
-.log-err {
+input:focus,
+select:focus,
+textarea:focus {
+  border-color: rgba(249, 115, 22, 0.5);
+}
+
+.input-compact {
+  padding: 6px 10px;
+  font-size: 12.5px;
+  border-radius: var(--radius-sm);
+  width: 130px;
+}
+
+.btn-accent,
+.btn-subtle,
+.btn-stop,
+.btn-chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  border-radius: var(--radius-sm);
+  padding: 7px 14px;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  border: 1px solid transparent;
+}
+
+.btn-accent {
+  background: var(--accent);
+  color: #fff;
+}
+
+.btn-subtle {
+  background: rgba(255, 255, 255, 0.05);
+  border-color: var(--border);
+  color: var(--text-secondary);
+}
+
+.btn-subtle:hover {
+  color: var(--text);
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.btn-stop {
+  background: rgba(239, 68, 68, 0.16);
+  border-color: rgba(239, 68, 68, 0.35);
   color: #fca5a5;
 }
 
-.log-warn {
-  color: #fcd34d;
-}
-
-.checkbox-label {
+.btn-chip {
+  padding: 4px 10px;
   font-size: 12px;
-  color: var(--muted);
-  display: flex;
-  align-items: center;
-  gap: 4px;
+  background: rgba(255, 255, 255, 0.05);
+  border-color: var(--border);
+  color: var(--text-secondary);
 }
 
-.empty {
-  color: var(--muted);
+.log-container {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 14px 20px;
+}
+
+.log-pre {
+  margin: 0;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--text-secondary);
+}
+
+.log-err { color: #fca5a5; }
+.log-warn { color: #fcd34d; }
+
+.toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12.5px;
+  color: var(--text-secondary);
+}
+
+.empty-box {
+  text-align: center;
+  color: var(--text-muted);
+  padding: 40px 0;
   font-size: 14px;
 }
 
 .toast {
   position: fixed;
-  right: 24px;
-  bottom: 24px;
-  background: #1e293b;
-  border: 1px solid rgba(249, 115, 22, 0.5);
-  padding: 10px 16px;
-  border-radius: 10px;
+  top: 18px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: var(--bg-surface);
+  border: 1px solid var(--border-strong);
+  padding: 8px 16px;
+  border-radius: 999px;
   font-size: 13px;
-  box-shadow: 0 10px 25px rgba(0, 0, 0, 0.4);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
+  z-index: 50;
+}
+
+/* Mobile Responsive Layout */
+@media (max-width: 768px) {
+  .sidebar,
+  .desktop-only {
+    display: none !important;
+  }
+
+  .mobile-only {
+    display: inline-flex;
+  }
+
+  .mobile-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    height: 52px;
+    padding: 0 16px;
+    padding-top: env(safe-area-inset-top);
+    background: var(--bg-glass);
+    backdrop-filter: blur(16px);
+    border-bottom: 1px solid var(--border);
+    flex-shrink: 0;
+  }
+
+  .mobile-brand {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 15px;
+    font-weight: 600;
+  }
+
+  .badge-mode {
+    font-size: 10.5px;
+    padding: 2px 7px;
+    border-radius: 999px;
+    background: var(--accent-soft);
+    color: var(--accent-hover);
+    font-weight: 500;
+  }
+
+  .view-topbar {
+    padding: 0 16px;
+    height: 52px;
+  }
+
+  .chat-scroll {
+    padding: 14px 14px 10px;
+  }
+
+  .msg-body {
+    max-width: 90%;
+  }
+
+  .composer-wrap {
+    padding: 6px 12px 10px;
+  }
+
+  .mobile-tool-pill {
+    margin-bottom: 6px;
+  }
+
+  .content-wrap {
+    padding: 14px;
+  }
+
+  .cards-grid,
+  .form-grid-2 {
+    grid-template-columns: 1fr;
+  }
+
+  .input-compact {
+    width: 96px;
+  }
+
+  .mobile-tabbar {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    background: var(--bg-glass);
+    backdrop-filter: blur(16px);
+    border-top: 1px solid var(--border);
+    padding-bottom: env(safe-area-inset-bottom);
+    flex-shrink: 0;
+  }
+
+  .tab-btn {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    padding: 8px 0;
+    background: transparent;
+    border: none;
+    color: var(--text-muted);
+    font-size: 11px;
+    cursor: pointer;
+  }
+
+  .tab-btn.active {
+    color: var(--accent-hover);
+  }
 }
 </style>
