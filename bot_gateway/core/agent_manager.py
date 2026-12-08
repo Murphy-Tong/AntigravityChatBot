@@ -130,12 +130,10 @@ class AgentSessionManager:
             key = self._decode_key(raw_key)
             if key is None or not isinstance(item, dict):
                 continue
-            saved_ws = [
-                ws for ws in (item.get("workspaces") or []) if Path(ws).is_dir()
-            ]
+            saved_ws = list(item.get("workspaces") or self._default_workspaces)
             self._prefs[key] = SessionPreferences(
                 model=item.get("model"),
-                workspaces=saved_ws or list(self._default_workspaces),
+                workspaces=saved_ws,
                 enable_capabilities=bool(
                     item.get("enable_capabilities", self._default_capabilities)
                 ),
@@ -377,14 +375,19 @@ class AgentSessionManager:
         cwd: str | None = None
         if prefs.workspaces:
             candidate = Path(prefs.workspaces[0])
+            if not candidate.exists():
+                try:
+                    candidate.mkdir(parents=True, exist_ok=True)
+                    logger.info("Created missing workspace directory: %s", candidate)
+                except OSError:
+                    logger.warning(
+                        "Failed to create workspace %s; falling back to %s",
+                        candidate,
+                        os.getcwd(),
+                        exc_info=True,
+                    )
             if candidate.is_dir():
                 cwd = str(candidate)
-            else:
-                logger.warning(
-                    "Configured workspace %s does not exist; falling back to %s",
-                    candidate,
-                    os.getcwd(),
-                )
         proc = await asyncio.create_subprocess_exec(
             *cmd,
             stdout=asyncio.subprocess.PIPE,

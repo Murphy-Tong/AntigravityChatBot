@@ -400,24 +400,40 @@ class BotGateway:
             return
 
         resolved: list[str] = []
+        created: list[str] = []
         for raw_path in arg.split(","):
             raw_path = raw_path.strip()
             if not raw_path:
                 continue
             p = Path(raw_path).expanduser().resolve()
-            if not p.is_dir():
-                await channel.send_text(msg.chat_id, f"目录不存在：{p}")
+            if p.exists() and not p.is_dir():
+                await self._send_text_with_retry(
+                    channel, msg.chat_id, f"路径已存在且不是目录：{p}"
+                )
                 return
+            if not p.exists():
+                try:
+                    p.mkdir(parents=True, exist_ok=True)
+                    created.append(str(p))
+                except OSError as exc:
+                    await self._send_text_with_retry(
+                        channel, msg.chat_id, f"创建目录失败：{p}（{exc}）"
+                    )
+                    return
             resolved.append(str(p))
 
         if not resolved:
-            await channel.send_text(msg.chat_id, "请提供有效的工作区目录路径。")
+            await self._send_text_with_retry(
+                channel, msg.chat_id, "请提供有效的工作区目录路径。"
+            )
             return
 
         await self._agent_manager.set_workspaces(msg.platform, msg.chat_id, resolved)
-        await channel.send_text(
+        extra = f"\n已自动创建目录：{', '.join(created)}" if created else ""
+        await self._send_text_with_retry(
+            channel,
             msg.chat_id,
-            f"已切换工作区为：{', '.join(resolved)}（已重置上下文，下一条消息生效）。",
+            f"已切换工作区为：{', '.join(resolved)}（已重置上下文，下一条消息生效）。{extra}",
         )
 
     async def _cmd_status(
