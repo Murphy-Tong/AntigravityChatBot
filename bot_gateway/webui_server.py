@@ -405,6 +405,19 @@ def create_webui_app(
     return app
 
 
+def _detect_lan_ip() -> str | None:
+    """Best-effort detection of the primary LAN IPv4 address."""
+    import socket
+
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            s.connect(("8.8.8.8", 80))
+            ip = s.getsockname()[0]
+            return ip if ip and not ip.startswith("127.") else None
+    except OSError:
+        return None
+
+
 async def serve_webui(
     cfg: GatewayConfig,
     agent_manager: AgentSessionManager,
@@ -429,7 +442,12 @@ async def serve_webui(
     )
     server = uvicorn.Server(uv_config)
     server.install_signal_handlers = lambda: None  # type: ignore[method-assign]
-    logger.info("WebUI started at http://%s:%d", cfg.webui_host, cfg.webui_port)
+    if cfg.webui_host == "0.0.0.0":
+        lan_ip = _detect_lan_ip()
+        lan_hint = f" (LAN: http://{lan_ip}:{cfg.webui_port})" if lan_ip else ""
+        logger.info("WebUI started at http://127.0.0.1:%d%s", cfg.webui_port, lan_hint)
+    else:
+        logger.info("WebUI started at http://%s:%d", cfg.webui_host, cfg.webui_port)
     try:
         await server.serve()
     except asyncio.CancelledError:
