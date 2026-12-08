@@ -45,7 +45,12 @@ bot_gateway/
    - 选择默认模型、工作区目录和权限模式，自动生成 `bot_gateway/.env`。
 3. 引导完成后直接启动网关；后续再次运行 `./start_bot.sh` 会跳过向导直接启动。
 
-常用参数：
+常用参数与后台管理：
+- `./start_bot.sh start`（或 `-d` / `--daemon`）：**后台守护启动**（不占用终端）
+- `./start_bot.sh stop`：停止后台网关
+- `./start_bot.sh restart`：后台重启网关
+- `./start_bot.sh status`：查看运行状态与 PID
+- `./start_bot.sh logs`（或 `logs -f`）：查看最近日志 / 实时跟踪日志
 - `./start_bot.sh --setup`：重新运行配置引导向导
 - `./start_bot.sh --weixin-login`：仅重新扫码更新微信凭据
 
