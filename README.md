@@ -1,4 +1,4 @@
-# Antigravity Multi-Platform Bot Gateway (`ant-chat`)
+# AntigravityChatBot (`Antigravity Multi-Platform Bot Gateway`)
 
 基于 **Antigravity (`agy` CLI / Python SDK)** 构建的高可用多平台聊天机器人网关，支持通过 **微信（个人号 ClawBot / iLink）** 与 **Telegram** 远程驱动本地 Antigravity Agent。
 
