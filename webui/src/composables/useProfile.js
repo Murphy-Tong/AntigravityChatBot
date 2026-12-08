@@ -1,28 +1,31 @@
 import { computed, ref } from "vue";
 import { apiFetch, apiJson, postJson } from "../api";
 
-const MODE_KEY = "agy_webui_mode";
+const LEGACY_MODE_KEY = "agy_webui_mode";
 const LEGACY_THEME_KEY = "agy_webui_theme";
 
 try {
-  // 旧的 5 套主题已下线，残留值直接清掉
+  // 旧的 5 套主题已下线；模式改由服务端统一存储，本地缓存一并清掉
   localStorage.removeItem(LEGACY_THEME_KEY);
+  localStorage.removeItem(LEGACY_MODE_KEY);
 } catch {
   /* ignore storage errors */
 }
 
+const initialMode =
+  typeof document !== "undefined"
+    ? document.documentElement.dataset.prefMode || "system"
+    : "system";
+
 const DEFAULTS = {
-  mode: "system",
-  assistant_name: "Antigravity",
+  mode: initialMode,
+  assistant_name: "Assistant",
   assistant_avatar: "preset:cat-orange",
   user_name: "Me",
   user_avatar: "preset:user-minimal",
 };
 
-const profile = ref({
-  ...DEFAULTS,
-  mode: localStorage.getItem(MODE_KEY) || "system",
-});
+const profile = ref({ ...DEFAULTS });
 const saving = ref(false);
 
 const media =
@@ -60,11 +63,6 @@ export function useProfile() {
     } catch {
       /* keep local defaults when offline or unauthorized */
     }
-    try {
-      localStorage.setItem(MODE_KEY, profile.value.mode || "system");
-    } catch {
-      /* ignore storage errors */
-    }
     applyMode();
   }
 
@@ -84,11 +82,6 @@ export function useProfile() {
 
   async function setMode(mode) {
     profile.value.mode = mode;
-    try {
-      localStorage.setItem(MODE_KEY, mode);
-    } catch {
-      /* ignore storage errors */
-    }
     applyMode();
     await save(false);
   }

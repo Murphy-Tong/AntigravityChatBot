@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="zh-CN" data-mode="light">
+<html lang="zh-CN" data-mode="light" data-pref-mode="system">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
@@ -11,11 +11,12 @@
     <title>Antigravity</title>
     <script>
       (() => {
+        // 模式只认服务端注入的 data-pref-mode，本地不存任何配置
         try {
-          const stored = localStorage.getItem("agy_webui_mode") || "system";
+          const pref = document.documentElement.dataset.prefMode || "system";
           const dark =
-            stored === "dark" ||
-            (stored === "system" &&
+            pref === "dark" ||
+            (pref === "system" &&
               window.matchMedia("(prefers-color-scheme: dark)").matches);
           document.documentElement.dataset.mode = dark ? "dark" : "light";
           const meta = document.querySelector('meta[name="theme-color"]');

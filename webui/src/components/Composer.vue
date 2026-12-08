@@ -144,17 +144,16 @@ defineExpose({ focus });
           ref="textarea"
           rows="1"
           :value="modelValue"
-          placeholder="发送消息，或粘贴、拖入图片与文件"
+          placeholder="发消息，或粘贴图片与文件"
           @input="emit('update:modelValue', $event.target.value)"
           @keydown="onKeydown"
           @paste="onPaste"
         ></textarea>
 
-        <button v-if="streaming" class="send-btn is-stop" type="button" @click="emit('stop')">
+        <button v-if="streaming" class="send-btn is-stop" type="button" title="停止生成" @click="emit('stop')">
           <svg viewBox="0 0 24 24" fill="currentColor">
             <rect x="7" y="7" width="10" height="10" rx="2" />
           </svg>
-          <span class="send-label">停止</span>
         </button>
         <button v-else class="send-btn" type="submit" :disabled="!canSend" title="发送">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
@@ -294,7 +293,7 @@ defineExpose({ focus });
   flex: 1;
   min-width: 0;
   max-height: 168px;
-  padding: 6px 2px;
+  padding: 5px 2px;
   border: none;
   background: transparent;
   color: var(--text);
@@ -346,18 +345,12 @@ defineExpose({ focus });
 }
 
 .send-btn.is-stop {
-  padding: 0 12px;
-  border-radius: var(--radius-pill);
   background: var(--surface-2);
   color: var(--text);
 }
 
 .send-btn.is-stop:hover {
   background: var(--surface-3);
-}
-
-.send-label {
-  display: none;
 }
 
 .composer-hint {
@@ -383,10 +376,6 @@ defineExpose({ focus });
 
   .composer textarea {
     font-size: 16px;
-  }
-
-  .send-btn.is-stop .send-label {
-    display: inline;
   }
 
   .composer-hint {

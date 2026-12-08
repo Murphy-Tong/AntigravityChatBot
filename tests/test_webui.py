@@ -1,3 +1,4 @@
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -291,6 +292,55 @@ class TestWebUI(unittest.TestCase):
             r_ready = client.get("/")
             self.assertEqual(r_ready.status_code, 200)
             self.assertIn("LATE", r_ready.text)
+
+    def test_profile_defaults_from_env_and_shell_injection(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            env_file = tmp_path / ".env"
+            env_file.write_text(
+                "AGENT_BACKEND=cli\n"
+                "AGENT_NAME=小橘\n"
+                f"BOT_DATA_DIR={tmp_path}\n",
+                encoding="utf-8",
+            )
+            # 旧版本写下的历史默认名应被迁移到 AGENT_NAME
+            (tmp_path / "webui_profile.json").write_text(
+                json.dumps({"mode": "dark", "assistant_name": "Antigravity"}),
+                encoding="utf-8",
+            )
+            cfg = GatewayConfig.from_env(env_file, override=True)
+            self.assertEqual(cfg.agent_name, "小橘")
+            mgr = AgentSessionManager(
+                backend=cfg.backend,
+                permission_mode=cfg.permission_mode,
+                state_file=cfg.session_state_file,
+            )
+            dist_dir = tmp_path / "dist"
+            dist_dir.mkdir()
+            (dist_dir / "index.html").write_text(
+                '<html lang="zh-CN" data-mode="light" data-pref-mode="system">'
+                "<head><title>Antigravity</title></head><body>shell</body></html>",
+                encoding="utf-8",
+            )
+
+            app = create_webui_app(
+                cfg=cfg, agent_manager=mgr, env_file=env_file, dist_dir=dist_dir
+            )
+            client = TestClient(app)
+
+            profile = client.get("/api/profile").json()
+            self.assertEqual(profile["assistant_name"], "小橘")
+            self.assertEqual(profile["mode"], "dark")
+
+            shell = client.get("/").text
+            self.assertIn('data-pref-mode="dark"', shell)
+            self.assertIn("<title>小橘</title>", shell)
+            self.assertNotIn("Antigravity</title>", shell)
+            self.assertEqual(client.get("/").headers.get("cache-control"), "no-store")
+
+            # 改模式后 shell 立刻跟着变，不能缓存住旧值
+            client.post("/api/profile", json={"mode": "light"})
+            self.assertIn('data-pref-mode="light"', client.get("/").text)
 
 
 if __name__ == "__main__":

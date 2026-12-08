@@ -49,6 +49,7 @@ class GatewayConfig:
     app_data_dir: Path
     session_state_file: Path
     system_instructions: str
+    agent_name: str
     default_model: str | None
     default_workspaces: list[str]
     permission_mode: str
@@ -110,6 +111,7 @@ class GatewayConfig:
                 "AGENT_SYSTEM_INSTRUCTIONS",
                 "You are an intelligent assistant powered by Antigravity. Reply concisely and clearly.",
             ),
+            agent_name=os.getenv("AGENT_NAME", "").strip() or "Assistant",
             default_model=os.getenv("AGENT_MODEL", "").strip() or None,
             default_workspaces=[
                 str(Path(p).expanduser().resolve())

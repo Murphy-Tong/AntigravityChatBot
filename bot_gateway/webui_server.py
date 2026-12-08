@@ -207,15 +207,37 @@ class ChatStore:
 class LazyStaticFiles:
     """Serve the SPA lazily so a background npm build can finish after startup."""
 
-    def __init__(self, dist_dir: Path, build_log: Path) -> None:
+    def __init__(
+        self,
+        dist_dir: Path,
+        build_log: Path,
+        index_renderer: Any = None,
+    ) -> None:
         self._dist_dir = dist_dir
         self._build_log = build_log
+        self._index_renderer = index_renderer
+        self._index_source: tuple[float, str] | None = None
         self._static: StaticFiles | None = None
 
     def _resolve(self) -> StaticFiles | None:
         if self._static is None and (self._dist_dir / "index.html").is_file():
             self._static = StaticFiles(directory=str(self._dist_dir), html=True)
         return self._static
+
+    def _render_index(self) -> str | None:
+        """Inject server-side profile state into the shell so first paint matches."""
+        if self._index_renderer is None:
+            return None
+        index_path = self._dist_dir / "index.html"
+        if not index_path.is_file():
+            return None
+        with contextlib.suppress(OSError):
+            mtime = index_path.stat().st_mtime
+            if self._index_source is None or self._index_source[0] != mtime:
+                self._index_source = (mtime, index_path.read_text(encoding="utf-8"))
+            # 每次按当前 profile 渲染，避免缓存住旧模式/旧名字
+            return self._index_renderer(self._index_source[1])
+        return None
 
     def _building_page(self) -> str:
         tail = ""
@@ -230,6 +252,15 @@ class LazyStaticFiles:
         )
 
     async def __call__(self, scope: Any, receive: Any, send: Any) -> None:
+        if scope["type"] == "http" and scope["method"] == "GET":
+            if scope.get("path") in ("/", "/index.html"):
+                rendered = self._render_index()
+                if rendered is not None:
+                    response = HTMLResponse(
+                        rendered, headers={"Cache-Control": "no-store"}
+                    )
+                    await response(scope, receive, send)
+                    return
         static = self._resolve()
         if static is not None:
             await static(scope, receive, send)
@@ -634,11 +665,13 @@ def create_webui_app(
     avatar_dir = cfg.data_dir / "webui_avatars"
     default_profile = {
         "mode": "system",
-        "assistant_name": "Antigravity",
+        "assistant_name": cfg.agent_name,
         "assistant_avatar": "preset:cat-orange",
         "user_name": "Me",
         "user_avatar": "preset:user-minimal",
     }
+    # 旧版本把人设名硬编码成产品名，读到该历史值就迁回 AGENT_NAME
+    legacy_assistant_names = {"Antigravity"}
 
     def _read_profile() -> dict[str, str]:
         data = dict(default_profile)
@@ -649,7 +682,22 @@ def create_webui_app(
                     for k in default_profile:
                         if isinstance(raw.get(k), str) and raw[k].strip():
                             data[k] = raw[k].strip()
+        if (
+            data["assistant_name"] in legacy_assistant_names
+            and cfg.agent_name not in legacy_assistant_names
+        ):
+            data["assistant_name"] = cfg.agent_name
         return data
+
+    def _render_index(shell: str) -> str:
+        """Bake the single server-side profile into the SPA shell."""
+        profile = _read_profile()
+        mode = profile.get("mode", "system")
+        if mode not in {"system", "light", "dark"}:
+            mode = "system"
+        name = html_lib.escape(profile.get("assistant_name") or cfg.agent_name)
+        shell = shell.replace('data-pref-mode="system"', f'data-pref-mode="{mode}"', 1)
+        return shell.replace("<title>Antigravity</title>", f"<title>{name}</title>", 1)
 
     async def api_get_profile(request: Request) -> Response:
         if not _is_authorized(request):
@@ -783,7 +831,13 @@ def create_webui_app(
 
     static_root = dist_dir or (Path(__file__).resolve().parent.parent / "webui" / "dist")
     build_log = static_root.parent / "build.log"
-    routes.append(Mount("/", app=LazyStaticFiles(static_root, build_log), name="spa"))
+    routes.append(
+        Mount(
+            "/",
+            app=LazyStaticFiles(static_root, build_log, index_renderer=_render_index),
+            name="spa",
+        )
+    )
 
     app = Starlette(routes=routes)
     app.add_middleware(
