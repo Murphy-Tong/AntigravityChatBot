@@ -8,12 +8,14 @@ import sys
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
+from . import __version__
 from .channels.telegram import TelegramChannel
 from .channels.weixin_ilink import (
     WeixinIlinkChannel,
     interactive_weixin_login,
     load_weixin_credentials,
 )
+from .cli_tools import manage_sessions, run_doctor, show_config
 from .config import GatewayConfig
 from .core.agent_manager import AgentSessionManager
 from .core.gateway import BotGateway
@@ -195,40 +197,88 @@ async def _run_gateway(cfg: GatewayConfig) -> None:
 def main() -> None:
     _configure_stdio_utf8()
 
-    parser = argparse.ArgumentParser(description="Antigravity Multi-Platform Bot Gateway")
+    parser = argparse.ArgumentParser(
+        prog="antbot",
+        description="AntigravityChatBot — 高可用多平台 AI 网关 (微信 & Telegram)",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog=(
+            "常用子命令:\n"
+            "  start          后台守护启动网关\n"
+            "  stop           停止后台网关\n"
+            "  restart        后台重启网关\n"
+            "  status         查看网关运行状态与 PID\n"
+            "  logs           查看日志（支持 -n 行数，-f 实时跟踪）\n"
+            "  doctor         检查运行环境、依赖、凭据与配置\n"
+            "  config         查看当前生效配置（敏感信息自动脱敏）\n"
+            "  sessions       查看持久化会话（加 --clear 可清空）\n"
+            "  setup          运行交互式配置向导\n"
+            "  login          微信 ClawBot 扫码登录\n"
+            "  test           运行单元测试套件\n"
+        ),
+    )
     parser.add_argument(
         "action",
         nargs="?",
-        choices=["start", "stop", "restart", "status", "logs"],
-        help="Optional daemon management command",
+        choices=[
+            "start",
+            "stop",
+            "restart",
+            "status",
+            "logs",
+            "doctor",
+            "config",
+            "sessions",
+            "setup",
+            "login",
+            "test",
+        ],
+        help="可选子命令（省略则直接前台运行）",
+    )
+    parser.add_argument(
+        "-V",
+        "--version",
+        action="version",
+        version=f"%(prog)s {__version__}",
     )
     parser.add_argument(
         "-d",
         "--daemon",
         action="store_true",
-        help="Start gateway in background daemon mode",
+        help="后台守护模式启动网关",
     )
     parser.add_argument(
         "-f",
         "--follow",
         action="store_true",
-        help="Follow log output when running `logs`",
+        help="搭配 `logs` 实时跟踪日志输出",
+    )
+    parser.add_argument(
+        "-n",
+        "--lines",
+        type=int,
+        default=80,
+        help="搭配 `logs` 指定显示最近多少行（默认 80）",
+    )
+    parser.add_argument(
+        "--clear",
+        action="store_true",
+        help="搭配 `sessions` 清空持久化会话记录",
     )
     parser.add_argument(
         "--env",
         type=Path,
         default=Path("bot_gateway/.env"),
-        help="Path to .env config file (default: bot_gateway/.env)",
+        help=".env 配置文件路径（默认: bot_gateway/.env）",
     )
     parser.add_argument(
         "--setup",
         action="store_true",
-        help="Run interactive setup wizard before starting the gateway",
+        help="启动前运行交互式配置向导",
     )
     parser.add_argument(
         "--weixin-login",
         action="store_true",
-        help="Run interactive Weixin ClawBot QR login and save credentials",
+        help="仅执行微信 ClawBot 扫码登录",
     )
     args = parser.parse_args()
 
@@ -242,7 +292,7 @@ def main() -> None:
         show_status(data_dir)
         return
     if args.action == "logs":
-        show_logs(data_dir, follow=args.follow)
+        show_logs(data_dir, lines=args.lines, follow=args.follow)
         return
     if args.action == "restart":
         stop_daemon(data_dir)
@@ -251,13 +301,29 @@ def main() -> None:
     if args.action == "start" or args.daemon:
         start_daemon(args.env, data_dir)
         return
+    if args.action == "doctor":
+        sys.exit(run_doctor(cfg_preview, args.env))
+    if args.action == "config":
+        show_config(cfg_preview, args.env)
+        return
+    if args.action == "sessions":
+        manage_sessions(cfg_preview, clear=args.clear)
+        return
+    if args.action == "test":
+        import unittest
 
-    if args.weixin_login:
+        suite = unittest.defaultTestLoader.discover("tests")
+        result = unittest.TextTestRunner(verbosity=2).run(suite)
+        sys.exit(0 if result.wasSuccessful() else 1)
+
+    if args.weixin_login or args.action == "login":
         asyncio.run(interactive_weixin_login(cfg_preview.weixin_cred_file, cfg_preview.weixin_base_url))
         return
 
-    if args.setup or not args.env.is_file():
+    if args.setup or args.action == "setup" or not args.env.is_file():
         asyncio.run(run_setup_wizard(args.env, data_dir=data_dir))
+        if args.action == "setup":
+            return
 
     cfg = GatewayConfig.from_env(args.env, override=True)
     _configure_logging(cfg.data_dir / "gateway.log")

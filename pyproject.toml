@@ -1,0 +1,25 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "antigravity-chatbot"
+version = "0.1.0"
+description = "High-availability multi-platform bot gateway for Antigravity (Weixin & Telegram)"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "weixin-ilink-client",
+    "httpx>=0.27.0",
+    "qrcode>=7.4.2",
+]
+
+[project.optional-dependencies]
+telegram = ["python-telegram-bot>=21.0"]
+sdk = ["google-antigravity"]
+
+[project.scripts]
+antbot = "bot_gateway.main:main"
+
+[tool.setuptools.packages.find]
+include = ["bot_gateway*"]

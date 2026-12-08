@@ -31,15 +31,21 @@
 
 首次运行会自动创建虚拟环境、安装依赖并进入**交互式引导向导**（选择通道、微信扫码自动填白名单、选择 `agy` CLI 或 SDK、设置默认模型与工作区）。
 
-### 后台守护管理（macOS/Linux 用 `./start_bot.sh`，Windows 用 `start_bot.bat`）
+### 命令行工具（macOS/Linux 用 `./start_bot.sh`，Windows 用 `start_bot.bat`，或 `pip install -e .` 后直接用 `antbot`）
 
 ```bash
-./start_bot.sh start     # 后台守护启动（-d / --daemon）
-./start_bot.sh status    # 查看运行状态与 PID
-./start_bot.sh logs -f   # 实时跟踪日志
-./start_bot.sh restart   # 后台重启
-./start_bot.sh stop      # 停止后台服务
-./start_bot.sh --setup   # 重新运行配置向导
+./start_bot.sh start           # 后台守护启动（-d / --daemon）
+./start_bot.sh status          # 查看运行状态与 PID
+./start_bot.sh logs -f         # 实时跟踪日志（-n 指定行数）
+./start_bot.sh restart         # 后台重启
+./start_bot.sh stop            # 停止后台服务
+./start_bot.sh doctor          # 环境、依赖、凭据与配置体检
+./start_bot.sh config          # 查看生效配置（敏感信息自动脱敏）
+./start_bot.sh sessions        # 查看持久化会话（--clear 可清空）
+./start_bot.sh setup           # 运行交互式配置向导
+./start_bot.sh login           # 仅扫码登录微信 ClawBot
+./start_bot.sh test            # 运行全部单元测试
+./start_bot.sh --version       # 查看版本
 ```
 
 ---
