@@ -20,6 +20,7 @@ from .config import GatewayConfig
 from .core.agent_manager import AgentSessionManager
 from .core.gateway import BotGateway
 from .daemon import show_logs, show_status, start_daemon, stop_daemon
+from .path_install import install_to_path, path_status, uninstall_from_path
 from .wizard import run_setup_wizard
 
 logger = logging.getLogger("bot_gateway")
@@ -214,6 +215,7 @@ def main() -> None:
             "  setup          运行交互式配置向导\n"
             "  login [平台]   登录或配置平台凭据（支持 weixin / telegram）\n"
             "  autostart      开机自启管理（enable / disable / status）\n"
+            "  path           全局 PATH 注册（install / uninstall / status）\n"
             "  test           运行单元测试套件\n"
         ),
     )
@@ -232,6 +234,7 @@ def main() -> None:
             "setup",
             "login",
             "autostart",
+            "path",
             "test",
         ],
         help="可选子命令（省略则直接前台运行）",
@@ -330,6 +333,18 @@ def main() -> None:
             autostart_status()
         else:
             print(f"未知 autostart 子命令: {sub}（可选: enable / disable / status）")
+            sys.exit(1)
+        return
+    if args.action == "path":
+        sub = (args.target or "status").strip().lower()
+        if sub in {"install", "enable"}:
+            install_to_path()
+        elif sub in {"uninstall", "disable", "remove"}:
+            uninstall_from_path()
+        elif sub == "status":
+            path_status()
+        else:
+            print(f"未知 path 子命令: {sub}（可选: install / uninstall / status）")
             sys.exit(1)
         return
     if args.action == "test":

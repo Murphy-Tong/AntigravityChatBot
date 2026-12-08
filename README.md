@@ -45,7 +45,8 @@
 ./start_bot.sh setup           # 运行交互式配置向导
 ./start_bot.sh login [平台]    # 登录/配置平台凭据（weixin / telegram）
 ./start_bot.sh autostart enable  # 开启开机自启（disable 关闭 / status 查看）
-./start_bot.sh test            # 运行全部单元测试
+./start_bot.sh path install      # 注册全局 `antbot` 命令到 PATH（uninstall 卸载 / status 查看）
+./start_bot.sh test              # 运行全部单元测试
 ./start_bot.sh --version       # 查看版本
 ```
 
