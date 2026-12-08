@@ -42,6 +42,9 @@ class GatewayConfig:
     """Unified runtime configuration for all channels and Antigravity Agent."""
 
     data_dir: Path
+    save_dir: Path | None
+    app_data_dir: Path
+    session_state_file: Path
     system_instructions: str
     default_model: str | None
     default_workspaces: list[str]
@@ -71,9 +74,18 @@ class GatewayConfig:
         if env_file is not None:
             _load_dotenv(env_file, override=override)
 
-        data_dir = Path(os.getenv("BOT_DATA_DIR", "bot_gateway/data")).expanduser()
+        data_dir = Path(os.getenv("BOT_DATA_DIR", "bot_gateway/data")).expanduser().resolve()
+        raw_save_dir = os.getenv("AGENT_SAVE_DIR", str(data_dir / "sessions")).strip()
+        save_dir = Path(raw_save_dir).expanduser().resolve() if raw_save_dir else None
+        app_data_dir = Path(
+            os.getenv("AGENT_APP_DATA_DIR", str(data_dir / "antigravity"))
+        ).expanduser().resolve()
+
         return cls(
             data_dir=data_dir,
+            save_dir=save_dir,
+            app_data_dir=app_data_dir,
+            session_state_file=data_dir / "sessions_state.json",
             system_instructions=os.getenv(
                 "AGENT_SYSTEM_INSTRUCTIONS",
                 "You are an intelligent assistant powered by Antigravity. Reply concisely and clearly.",

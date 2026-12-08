@@ -1,6 +1,7 @@
 import asyncio
 import contextlib
 import logging
+import time
 from collections.abc import Awaitable, Callable
 from pathlib import Path
 
@@ -263,10 +264,13 @@ class BotGateway:
         mode = "读写/命令执行 (rw)" if info["capabilities"] else "只读安全 (ro)"
         active = "运行中" if info["active"] else "待唤醒（下一条消息启动）"
         ws_display = ", ".join(info["workspaces"]) if info["workspaces"] else "默认"
+        conv_id = info.get("conversation_id")
+        conv_display = conv_id[:8] + "..." if conv_id else "新会话"
+        persist_display = "已开启" if info.get("persistence_enabled") else "未开启"
         await channel.send_text(
             msg.chat_id,
             f"平台：{msg.platform}\n"
-            f"会话状态：{active}\n"
+            f"会话状态：{active}（持久化：{persist_display}，ID：{conv_display}）\n"
             f"当前模型：{info['model']}\n"
             f"工作区：{ws_display}\n"
             f"权限模式：{mode}\n"
@@ -301,15 +305,43 @@ class BotGateway:
             except Exception:
                 logger.exception("Error during idle session cleanup")
 
+    async def _run_channel_supervised(self, channel: BaseChannel) -> None:
+        """Keep a channel running with exponential backoff on transient failures."""
+        backoff = 3
+        max_backoff = 60
+        while True:
+            started_at = time.monotonic()
+            try:
+                await channel.start(self.handle_incoming)
+                # Clean exit (e.g. stop requested)
+                return
+            except asyncio.CancelledError:
+                raise
+            except Exception:
+                uptime = time.monotonic() - started_at
+                if uptime > 60:
+                    backoff = 3
+                logger.exception(
+                    "Channel '%s' crashed after %.1fs; reconnecting in %ds...",
+                    channel.name,
+                    uptime,
+                    backoff,
+                )
+                await asyncio.sleep(backoff)
+                backoff = min(backoff * 2, max_backoff)
+
     async def run(self) -> None:
-        """Start all registered channels and run until stopped or cancelled."""
+        """Start all registered channels under supervision until stopped or cancelled."""
         if not self._channels:
             raise RuntimeError("No channels registered. Enable at least one channel.")
 
         self._cleanup_task = asyncio.create_task(self._idle_cleanup_loop())
         try:
             await asyncio.gather(
-                *(ch.start(self.handle_incoming) for ch in self._channels.values())
+                *(
+                    self._run_channel_supervised(ch)
+                    for ch in self._channels.values()
+                )
             )
         finally:
             await self.stop()

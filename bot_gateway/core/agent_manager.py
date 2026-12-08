@@ -1,9 +1,13 @@
 import asyncio
+import json
 import logging
+import os
 import time
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
+from pathlib import Path
 from typing import Any, Optional
 
+import google.antigravity as ag_sdk
 from google.antigravity import Agent, CapabilitiesConfig, LocalAgentConfig
 
 logger = logging.getLogger(__name__)
@@ -19,15 +23,16 @@ COMMON_MODELS: tuple[str, ...] = (
 
 @dataclass
 class SessionPreferences:
-    """Per-chat overrides for model selection, workspaces, and tool capabilities."""
+    """Persisted per-chat preferences and resumable conversation ID."""
 
     model: str | None = None
     workspaces: list[str] = field(default_factory=list)
     enable_capabilities: bool = False
+    conversation_id: str | None = None
 
 
 class AgentSessionManager:
-    """Manages per-chat Antigravity Agent lifecycles and serializes concurrent turns."""
+    """Manages persistent, self-healing per-chat Antigravity Agent lifecycles."""
 
     def __init__(
         self,
@@ -37,6 +42,9 @@ class AgentSessionManager:
         enable_capabilities: bool = False,
         allow_mode_switch: bool = False,
         session_ttl_seconds: int = 3600,
+        save_dir: Path | None = None,
+        app_data_dir: Path | None = None,
+        state_file: Path | None = None,
     ) -> None:
         self._system_instructions = system_instructions
         self._default_model = default_model
@@ -44,14 +52,77 @@ class AgentSessionManager:
         self._default_capabilities = enable_capabilities
         self._allow_mode_switch = allow_mode_switch
         self._session_ttl_seconds = session_ttl_seconds
+        self._save_dir = save_dir.resolve() if save_dir is not None else None
+        self._app_data_dir = app_data_dir.resolve() if app_data_dir is not None else None
+        self._state_file = state_file.resolve() if state_file is not None else None
+
+        if self._save_dir is not None:
+            self._save_dir.mkdir(parents=True, exist_ok=True)
+        if self._app_data_dir is not None:
+            self._app_data_dir.mkdir(parents=True, exist_ok=True)
+
         self._sessions: dict[SessionKey, Agent] = {}
         self._prefs: dict[SessionKey, SessionPreferences] = {}
         self._locks: dict[SessionKey, asyncio.Lock] = {}
         self._last_active: dict[SessionKey, float] = {}
 
+        self._load_state()
+
     @property
     def allow_mode_switch(self) -> bool:
         return self._allow_mode_switch
+
+    @staticmethod
+    def _encode_key(key: SessionKey) -> str:
+        return f"{key[0]}:{key[1]}"
+
+    @staticmethod
+    def _decode_key(raw: str) -> SessionKey | None:
+        if ":" not in raw:
+            return None
+        platform, chat_id = raw.split(":", maxsplit=1)
+        return (platform, chat_id)
+
+    def _load_state(self) -> None:
+        if self._state_file is None or not self._state_file.is_file():
+            return
+        try:
+            raw = json.loads(self._state_file.read_text(encoding="utf-8"))
+        except Exception:
+            logger.exception("Failed to load session state file %s; starting fresh.", self._state_file)
+            return
+
+        if not isinstance(raw, dict):
+            return
+
+        for raw_key, item in raw.items():
+            key = self._decode_key(raw_key)
+            if key is None or not isinstance(item, dict):
+                continue
+            self._prefs[key] = SessionPreferences(
+                model=item.get("model"),
+                workspaces=list(item.get("workspaces") or self._default_workspaces),
+                enable_capabilities=bool(
+                    item.get("enable_capabilities", self._default_capabilities)
+                ),
+                conversation_id=item.get("conversation_id"),
+            )
+        logger.info("Loaded %d persisted chat session(s) from %s", len(self._prefs), self._state_file)
+
+    def _save_state(self) -> None:
+        if self._state_file is None:
+            return
+        self._state_file.parent.mkdir(parents=True, exist_ok=True)
+        payload = {
+            self._encode_key(key): asdict(prefs)
+            for key, prefs in self._prefs.items()
+        }
+        tmp_path = self._state_file.with_suffix(".tmp")
+        tmp_path.write_text(
+            json.dumps(payload, ensure_ascii=False, indent=2),
+            encoding="utf-8",
+        )
+        os.replace(tmp_path, self._state_file)
 
     def _get_prefs(self, key: SessionKey) -> SessionPreferences:
         prefs = self._prefs.get(key)
@@ -74,6 +145,16 @@ class AgentSessionManager:
             kwargs["workspaces"] = prefs.workspaces
         if prefs.enable_capabilities:
             kwargs["capabilities"] = CapabilitiesConfig()
+        if self._save_dir is not None:
+            kwargs["save_dir"] = str(self._save_dir)
+        if self._app_data_dir is not None:
+            kwargs["app_data_dir"] = str(self._app_data_dir)
+        if self._save_dir is not None and prefs.conversation_id:
+            kwargs["conversation_id"] = prefs.conversation_id
+            sdk_types = getattr(ag_sdk, "types", None)
+            cont_mode = getattr(sdk_types, "SessionContinuationMode", None)
+            if cont_mode is not None and hasattr(cont_mode, "CREATE_OR_RESUME"):
+                kwargs["session_continuation_mode"] = cont_mode.CREATE_OR_RESUME
         return LocalAgentConfig(**kwargs)
 
     async def _get_or_create_agent(self, key: SessionKey) -> Agent:
@@ -82,14 +163,34 @@ class AgentSessionManager:
             return agent
 
         prefs = self._get_prefs(key)
+        resuming = bool(self._save_dir and prefs.conversation_id)
         logger.info(
-            "Spawning new Antigravity Agent for session %s (model=%s, rw=%s)",
+            "%s Antigravity Agent for session %s (model=%s, rw=%s, conv_id=%s)",
+            "Resuming" if resuming else "Spawning",
             key,
             prefs.model or "default",
             prefs.enable_capabilities,
+            prefs.conversation_id or "new",
         )
+
         agent = Agent(self._build_config(prefs))
-        await agent.__aenter__()
+        try:
+            await agent.__aenter__()
+        except Exception:
+            if not resuming:
+                raise
+            # Self-heal if saved trajectory is corrupt or missing on disk
+            logger.warning(
+                "Failed to resume conversation %s for %s; falling back to fresh session.",
+                prefs.conversation_id,
+                key,
+                exc_info=True,
+            )
+            prefs.conversation_id = None
+            self._save_state()
+            agent = Agent(self._build_config(prefs))
+            await agent.__aenter__()
+
         self._sessions[key] = agent
         return agent
 
@@ -100,6 +201,19 @@ class AgentSessionManager:
             self._locks[key] = lock
         return lock
 
+    def _sync_conversation_id(self, key: SessionKey, agent: Agent) -> None:
+        conv_id = getattr(agent, "conversation_id", None)
+        if not conv_id:
+            conv = getattr(agent, "conversation", None)
+            conv_id = getattr(conv, "conversation_id", None)
+        if not isinstance(conv_id, str) or not conv_id:
+            return
+
+        prefs = self._get_prefs(key)
+        if prefs.conversation_id != conv_id:
+            prefs.conversation_id = conv_id
+            self._save_state()
+
     async def chat(self, platform: str, chat_id: str, prompt: str) -> str:
         """Send a prompt to the session's Agent and return the complete response text."""
         key: SessionKey = (platform, chat_id)
@@ -108,34 +222,51 @@ class AgentSessionManager:
         async with lock:
             agent = await self._get_or_create_agent(key)
             self._last_active[key] = time.monotonic()
-            response = await agent.chat(prompt)
-            chunks: list[str] = []
-            async for token in response:
-                chunks.append(token)
+            try:
+                response = await agent.chat(prompt)
+                chunks: list[str] = []
+                async for token in response:
+                    chunks.append(token)
+            except Exception:
+                # Evict broken Agent instance so the next message spawns cleanly
+                broken = self._sessions.pop(key, None)
+                self._last_active.pop(key, None)
+                await self._safe_exit(key, broken)
+                raise
+
+            self._sync_conversation_id(key, agent)
             self._last_active[key] = time.monotonic()
             return "".join(chunks).strip()
 
     async def reset_session(self, platform: str, chat_id: str) -> bool:
-        """Close and remove an existing Agent session while keeping user preferences."""
+        """Close the active Agent and clear saved conversation_id to start fresh."""
         key: SessionKey = (platform, chat_id)
         lock = self._get_lock(key)
 
         async with lock:
+            prefs = self._get_prefs(key)
+            had_saved = prefs.conversation_id is not None
+            prefs.conversation_id = None
+            self._save_state()
+
             agent = self._sessions.pop(key, None)
             self._last_active.pop(key, None)
-            if agent is None:
-                return False
-            await self._safe_exit(key, agent)
-            return True
+            if agent is not None:
+                await self._safe_exit(key, agent)
+                return True
+            return had_saved
 
     async def set_model(self, platform: str, chat_id: str, model: str | None) -> None:
-        """Update the model for a chat session and recreate the Agent on the next turn."""
+        """Update the model for a chat session and reset active Agent + conversation."""
         key: SessionKey = (platform, chat_id)
         lock = self._get_lock(key)
 
         async with lock:
             prefs = self._get_prefs(key)
             prefs.model = model
+            prefs.conversation_id = None
+            self._save_state()
+
             agent = self._sessions.pop(key, None)
             self._last_active.pop(key, None)
             if agent is not None:
@@ -151,6 +282,9 @@ class AgentSessionManager:
         async with lock:
             prefs = self._get_prefs(key)
             prefs.enable_capabilities = enable_capabilities
+            prefs.conversation_id = None
+            self._save_state()
+
             agent = self._sessions.pop(key, None)
             self._last_active.pop(key, None)
             if agent is not None:
@@ -166,13 +300,16 @@ class AgentSessionManager:
         async with lock:
             prefs = self._get_prefs(key)
             prefs.workspaces = workspaces
+            prefs.conversation_id = None
+            self._save_state()
+
             agent = self._sessions.pop(key, None)
             self._last_active.pop(key, None)
             if agent is not None:
                 await self._safe_exit(key, agent)
 
     def get_session_status(self, platform: str, chat_id: str) -> dict[str, Any]:
-        """Return a snapshot of the session's active state and preferences."""
+        """Return a snapshot of the session's active state and persisted preferences."""
         key: SessionKey = (platform, chat_id)
         prefs = self._get_prefs(key)
         return {
@@ -180,12 +317,14 @@ class AgentSessionManager:
             "model": prefs.model or "SDK 默认",
             "workspaces": prefs.workspaces,
             "capabilities": prefs.enable_capabilities,
+            "conversation_id": prefs.conversation_id,
+            "persistence_enabled": self._save_dir is not None,
             "total_active_sessions": len(self._sessions),
             "ttl_seconds": self._session_ttl_seconds,
         }
 
     async def evict_idle_sessions(self) -> int:
-        """Close sessions that have been idle longer than session_ttl_seconds."""
+        """Close idle in-memory Agents; persisted conversation_id stays intact for resume."""
         if self._session_ttl_seconds <= 0:
             return 0
 
@@ -212,7 +351,8 @@ class AgentSessionManager:
         return evicted
 
     async def close_all(self) -> None:
-        """Gracefully shut down all active Agent instances."""
+        """Gracefully shut down all active Agent instances without erasing saved state."""
+        self._save_state()
         for key, agent in list(self._sessions.items()):
             await self._safe_exit(key, agent)
         self._sessions.clear()

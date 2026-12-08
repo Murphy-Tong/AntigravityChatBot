@@ -56,6 +56,9 @@ async def _run_gateway(cfg: GatewayConfig) -> None:
         enable_capabilities=cfg.enable_capabilities,
         allow_mode_switch=cfg.allow_mode_switch,
         session_ttl_seconds=cfg.session_ttl_seconds,
+        save_dir=cfg.save_dir,
+        app_data_dir=cfg.app_data_dir,
+        state_file=cfg.session_state_file,
     )
     gateway = BotGateway(
         agent_manager=agent_manager,

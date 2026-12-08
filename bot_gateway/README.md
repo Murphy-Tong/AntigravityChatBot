@@ -9,8 +9,8 @@ bot_gateway/
 ├── core/
 │   ├── types.py          # 平台无关的统一消息模型 (IncomingMessage)
 │   ├── channel.py        # 渠道抽象基类 (BaseChannel)
-│   ├── agent_manager.py  # Antigravity Agent 会话生命周期、并发锁与超时回收
-│   └── gateway.py        # 核心路由器 (鉴权、内置命令、Typing 心跳、长消息分片)
+│   ├── agent_manager.py  # Antigravity Agent 持久化会话、自愈、并发锁与超时回收
+│   └── gateway.py        # 核心路由器 (鉴权、内置命令、断线重连、Typing 心跳、分片)
 ├── channels/
 │   ├── weixin_ilink.py   # 微信个人号 ClawBot / iLink 长轮询渠道 + 扫码登录
 │   └── telegram.py       # Telegram Bot 异步渠道
