@@ -42,6 +42,9 @@ class GatewayConfig:
     """Unified runtime configuration for all channels and Antigravity Agent."""
 
     data_dir: Path
+    backend: str
+    agy_bin: str
+    gemini_api_key: str
     save_dir: Path | None
     app_data_dir: Path
     session_state_file: Path
@@ -84,6 +87,9 @@ class GatewayConfig:
 
         return cls(
             data_dir=data_dir,
+            backend=os.getenv("AGENT_BACKEND", "cli").strip().lower() or "cli",
+            agy_bin=os.getenv("AGY_BIN", "agy").strip() or "agy",
+            gemini_api_key=os.getenv("GEMINI_API_KEY", "").strip(),
             save_dir=save_dir,
             app_data_dir=app_data_dir,
             session_state_file=data_dir / "sessions_state.json",

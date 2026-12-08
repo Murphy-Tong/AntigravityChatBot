@@ -420,9 +420,10 @@ class BotGateway:
         conv_id = info.get("conversation_id")
         conv_display = conv_id[:8] + "..." if conv_id else "新会话"
         persist_display = "已开启" if info.get("persistence_enabled") else "未开启"
-        await channel.send_text(
+        await self._send_text_with_retry(
+            channel,
             msg.chat_id,
-            f"平台：{msg.platform}\n"
+            f"平台：{msg.platform}（后端：{info.get('backend', 'cli')}）\n"
             f"会话状态：{active}（持久化：{persist_display}，ID：{conv_display}）\n"
             f"当前模型：{info['model']}\n"
             f"工作区：{ws_display}\n"

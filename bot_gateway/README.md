@@ -39,7 +39,10 @@ bot_gateway/
 
 脚本会自动完成以下全部流程：
 1. 检查 Python 3.11+ 并自动创建虚拟环境 `bot_gateway/.venv`、安装所需依赖。
-2. 首次运行自动进入**交互式引导向导**（选择启用的渠道、微信终端扫码登录并自动填入白名单、选择模型和权限模式、生成 `bot_gateway/.env`）。
+2. 首次运行自动进入**交互式引导向导**：
+   - 选择启用的渠道（微信 ClawBot / Telegram）并扫码登录、自动填入白名单；
+   - 选择后端模式：**`agy` CLI**（推荐，直接复用本机 Google 账号 OAuth 订阅额度，**无需 `GEMINI_API_KEY`**）或 **Python SDK**（需 `GEMINI_API_KEY` / Vertex AI）；
+   - 选择默认模型、工作区目录和权限模式，自动生成 `bot_gateway/.env`。
 3. 引导完成后直接启动网关；后续再次运行 `./start_bot.sh` 会跳过向导直接启动。
 
 常用参数：

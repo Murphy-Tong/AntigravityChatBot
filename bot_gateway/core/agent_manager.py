@@ -1,14 +1,13 @@
 import asyncio
+import contextlib
 import json
 import logging
 import os
+import shutil
 import time
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any, Optional
-
-import google.antigravity as ag_sdk
-from google.antigravity import Agent, CapabilitiesConfig, LocalAgentConfig
 
 from .types import Attachment, AttachmentKind
 
@@ -33,12 +32,25 @@ class SessionPreferences:
     conversation_id: str | None = None
 
 
+def resolve_agy_binary(agy_bin: str = "agy") -> str | None:
+    """Locate the Antigravity CLI binary in PATH or ~/.local/bin."""
+    found = shutil.which(agy_bin)
+    if found:
+        return found
+    candidate = Path.home() / ".local" / "bin" / agy_bin
+    if candidate.is_file() and os.access(candidate, os.X_OK):
+        return str(candidate)
+    return None
+
+
 class AgentSessionManager:
-    """Manages persistent, self-healing per-chat Antigravity Agent lifecycles."""
+    """Manages persistent, self-healing per-chat Antigravity sessions (CLI or SDK backend)."""
 
     def __init__(
         self,
         system_instructions: str = "You are a helpful AI assistant connected via chat.",
+        backend: str = "cli",
+        agy_bin: str = "agy",
         default_model: str | None = None,
         default_workspaces: list[str] | None = None,
         enable_capabilities: bool = False,
@@ -50,6 +62,8 @@ class AgentSessionManager:
         state_file: Path | None = None,
     ) -> None:
         self._system_instructions = system_instructions
+        self._backend = backend if backend in {"cli", "sdk"} else "cli"
+        self._agy_bin = agy_bin
         self._default_model = default_model
         self._default_workspaces = list(default_workspaces or [])
         self._default_capabilities = enable_capabilities
@@ -65,7 +79,7 @@ class AgentSessionManager:
         if self._app_data_dir is not None:
             self._app_data_dir.mkdir(parents=True, exist_ok=True)
 
-        self._sessions: dict[SessionKey, Agent] = {}
+        self._sessions: dict[SessionKey, Any] = {}
         self._prefs: dict[SessionKey, SessionPreferences] = {}
         self._locks: dict[SessionKey, asyncio.Lock] = {}
         self._last_active: dict[SessionKey, float] = {}
@@ -75,6 +89,10 @@ class AgentSessionManager:
     @property
     def allow_mode_switch(self) -> bool:
         return self._allow_mode_switch
+
+    @property
+    def backend(self) -> str:
+        return self._backend
 
     @staticmethod
     def _encode_key(key: SessionKey) -> str:
@@ -139,7 +157,25 @@ class AgentSessionManager:
             self._prefs[key] = prefs
         return prefs
 
-    def _build_config(self, prefs: SessionPreferences) -> LocalAgentConfig:
+    def _get_lock(self, key: SessionKey) -> asyncio.Lock:
+        lock = self._locks.get(key)
+        if lock is None:
+            lock = asyncio.Lock()
+            self._locks[key] = lock
+        return lock
+
+    def is_busy(self, platform: str, chat_id: str) -> bool:
+        """Return True if the specified chat currently has an in-flight turn."""
+        lock = self._locks.get((platform, chat_id))
+        return lock is not None and lock.locked()
+
+    # ------------------------------------------------------------------
+    # SDK backend helpers
+    # ------------------------------------------------------------------
+    def _build_sdk_config(self, prefs: SessionPreferences) -> Any:
+        import google.antigravity as ag_sdk
+        from google.antigravity import CapabilitiesConfig, LocalAgentConfig
+
         kwargs: dict[str, Any] = {
             "system_instructions": self._system_instructions,
         }
@@ -161,7 +197,9 @@ class AgentSessionManager:
                 kwargs["session_continuation_mode"] = cont_mode.CREATE_OR_RESUME
         return LocalAgentConfig(**kwargs)
 
-    async def _get_or_create_agent(self, key: SessionKey) -> Agent:
+    async def _get_or_create_sdk_agent(self, key: SessionKey) -> Any:
+        from google.antigravity import Agent
+
         agent = self._sessions.get(key)
         if agent is not None:
             return agent
@@ -169,7 +207,7 @@ class AgentSessionManager:
         prefs = self._get_prefs(key)
         resuming = bool(self._save_dir and prefs.conversation_id)
         logger.info(
-            "%s Antigravity Agent for session %s (model=%s, rw=%s, conv_id=%s)",
+            "%s Antigravity SDK Agent for session %s (model=%s, rw=%s, conv_id=%s)",
             "Resuming" if resuming else "Spawning",
             key,
             prefs.model or "default",
@@ -177,13 +215,12 @@ class AgentSessionManager:
             prefs.conversation_id or "new",
         )
 
-        agent = Agent(self._build_config(prefs))
+        agent = Agent(self._build_sdk_config(prefs))
         try:
             await agent.__aenter__()
         except Exception:
             if not resuming:
                 raise
-            # Self-heal if saved trajectory is corrupt or missing on disk
             logger.warning(
                 "Failed to resume conversation %s for %s; falling back to fresh session.",
                 prefs.conversation_id,
@@ -192,42 +229,19 @@ class AgentSessionManager:
             )
             prefs.conversation_id = None
             self._save_state()
-            agent = Agent(self._build_config(prefs))
+            agent = Agent(self._build_sdk_config(prefs))
             await agent.__aenter__()
 
         self._sessions[key] = agent
         return agent
 
-    def _get_lock(self, key: SessionKey) -> asyncio.Lock:
-        lock = self._locks.get(key)
-        if lock is None:
-            lock = asyncio.Lock()
-            self._locks[key] = lock
-        return lock
-
-    def _sync_conversation_id(self, key: SessionKey, agent: Agent) -> None:
-        conv_id = getattr(agent, "conversation_id", None)
-        if not conv_id:
-            conv = getattr(agent, "conversation", None)
-            conv_id = getattr(conv, "conversation_id", None)
-        if not isinstance(conv_id, str) or not conv_id:
-            return
-
-        prefs = self._get_prefs(key)
-        if prefs.conversation_id != conv_id:
-            prefs.conversation_id = conv_id
-            self._save_state()
-
-    def is_busy(self, platform: str, chat_id: str) -> bool:
-        """Return True if the specified chat currently has an in-flight turn."""
-        lock = self._locks.get((platform, chat_id))
-        return lock is not None and lock.locked()
-
-    def _build_chat_payload(
+    def _build_sdk_payload(
         self, prompt: str, attachments: tuple[Attachment, ...]
     ) -> Any:
         if not attachments:
             return prompt
+
+        import google.antigravity as ag_sdk
 
         sdk_types = getattr(ag_sdk, "types", None)
         image_cls = getattr(sdk_types, "Image", None)
@@ -254,6 +268,159 @@ class AgentSessionManager:
             return [text_body, *parts]
         return text_body
 
+    def _sync_sdk_conversation_id(self, key: SessionKey, agent: Any) -> None:
+        conv_id = getattr(agent, "conversation_id", None)
+        if not conv_id:
+            conv = getattr(agent, "conversation", None)
+            conv_id = getattr(conv, "conversation_id", None)
+        if not isinstance(conv_id, str) or not conv_id:
+            return
+
+        prefs = self._get_prefs(key)
+        if prefs.conversation_id != conv_id:
+            prefs.conversation_id = conv_id
+            self._save_state()
+
+    async def _run_sdk_turn(
+        self, key: SessionKey, prompt: str, attachments: tuple[Attachment, ...]
+    ) -> str:
+        payload = self._build_sdk_payload(prompt, attachments)
+        agent = await self._get_or_create_sdk_agent(key)
+
+        async def _exec() -> str:
+            response = await agent.chat(payload)
+            chunks: list[str] = []
+            async for token in response:
+                chunks.append(token)
+            return "".join(chunks).strip()
+
+        try:
+            if self._chat_timeout_seconds > 0:
+                result = await asyncio.wait_for(_exec(), timeout=self._chat_timeout_seconds)
+            else:
+                result = await _exec()
+        except (Exception, asyncio.CancelledError):
+            broken = self._sessions.pop(key, None)
+            self._last_active.pop(key, None)
+            await self._safe_exit(key, broken)
+            raise
+
+        self._sync_sdk_conversation_id(key, agent)
+        return result
+
+    # ------------------------------------------------------------------
+    # agy CLI backend helpers (uses local Antigravity OAuth subscription)
+    # ------------------------------------------------------------------
+    def _build_cli_prompt(
+        self, prompt: str, attachments: tuple[Attachment, ...]
+    ) -> str:
+        text_body = prompt.strip() or "请查看并分析我发送的附件。"
+        if attachments:
+            notes = [
+                f"[附件({att.kind.value}): {att.filename} -> {att.path}]"
+                for att in attachments
+            ]
+            text_body = f"{text_body}\n\n" + "\n".join(notes)
+        return text_body
+
+    @staticmethod
+    def _parse_cli_output(raw_stdout: str) -> tuple[str, str | None]:
+        stripped = raw_stdout.strip()
+        if not stripped:
+            return "", None
+        try:
+            data = json.loads(stripped)
+        except json.JSONDecodeError:
+            return stripped, None
+
+        if isinstance(data, dict):
+            conv_id = data.get("conversation_id") or data.get("session_id")
+            for field_name in ("response", "text", "result", "content", "message"):
+                val = data.get(field_name)
+                if isinstance(val, str):
+                    return val.strip(), str(conv_id) if conv_id else None
+            return json.dumps(data, ensure_ascii=False, indent=2), (
+                str(conv_id) if conv_id else None
+            )
+        return stripped, None
+
+    async def _invoke_agy(
+        self, prefs: SessionPreferences, prompt_text: str
+    ) -> tuple[int, str, str]:
+        agy_path = resolve_agy_binary(self._agy_bin)
+        if not agy_path:
+            raise RuntimeError(
+                "未找到 `agy` CLI。请先运行安装命令：\n"
+                "curl -fsSL https://antigravity.google/cli/install.sh | bash\n"
+                "安装后在终端运行一次 `agy` 完成 Google 账号登录即可（无需 GEMINI_API_KEY）。"
+            )
+
+        cmd = [agy_path, "--output-format", "json"]
+        if prefs.conversation_id:
+            cmd.extend(["-r", prefs.conversation_id])
+        if prefs.model:
+            cmd.extend(["--model", prefs.model])
+        cmd.extend(["-p", prompt_text])
+
+        cwd = prefs.workspaces[0] if prefs.workspaces else None
+        proc = await asyncio.create_subprocess_exec(
+            *cmd,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+            cwd=cwd,
+        )
+        try:
+            if self._chat_timeout_seconds > 0:
+                stdout_b, stderr_b = await asyncio.wait_for(
+                    proc.communicate(), timeout=self._chat_timeout_seconds
+                )
+            else:
+                stdout_b, stderr_b = await proc.communicate()
+        except (asyncio.CancelledError, asyncio.TimeoutError):
+            with contextlib.suppress(ProcessLookupError):
+                proc.kill()
+            with contextlib.suppress(Exception):
+                await proc.wait()
+            raise
+
+        return (
+            proc.returncode or 0,
+            stdout_b.decode("utf-8", errors="replace"),
+            stderr_b.decode("utf-8", errors="replace"),
+        )
+
+    async def _run_cli_turn(
+        self, key: SessionKey, prompt: str, attachments: tuple[Attachment, ...]
+    ) -> str:
+        prefs = self._get_prefs(key)
+        prompt_text = self._build_cli_prompt(prompt, attachments)
+        resuming = bool(prefs.conversation_id)
+
+        rc, stdout_text, stderr_text = await self._invoke_agy(prefs, prompt_text)
+        if rc != 0 and resuming:
+            logger.warning(
+                "agy resume failed for %s (conv_id=%s): %s; retrying fresh session.",
+                key,
+                prefs.conversation_id,
+                stderr_text.strip(),
+            )
+            prefs.conversation_id = None
+            self._save_state()
+            rc, stdout_text, stderr_text = await self._invoke_agy(prefs, prompt_text)
+
+        if rc != 0:
+            err = stderr_text.strip() or stdout_text.strip() or f"exit code {rc}"
+            raise RuntimeError(f"agy CLI 执行失败：{err}")
+
+        reply_text, new_conv_id = self._parse_cli_output(stdout_text)
+        if new_conv_id and prefs.conversation_id != new_conv_id:
+            prefs.conversation_id = new_conv_id
+            self._save_state()
+        return reply_text
+
+    # ------------------------------------------------------------------
+    # Public lifecycle API
+    # ------------------------------------------------------------------
     async def chat(
         self,
         platform: str,
@@ -261,37 +428,16 @@ class AgentSessionManager:
         prompt: str,
         attachments: tuple[Attachment, ...] = (),
     ) -> str:
-        """Send a prompt (with optional multimodal attachments) to the session's Agent."""
+        """Send a prompt (with optional attachments) via the configured backend."""
         key: SessionKey = (platform, chat_id)
         lock = self._get_lock(key)
-        payload = self._build_chat_payload(prompt, attachments)
 
         async with lock:
-            agent = await self._get_or_create_agent(key)
             self._last_active[key] = time.monotonic()
-
-            async def _run_turn() -> str:
-                response = await agent.chat(payload)
-                chunks: list[str] = []
-                async for token in response:
-                    chunks.append(token)
-                return "".join(chunks).strip()
-
-            try:
-                if self._chat_timeout_seconds > 0:
-                    result = await asyncio.wait_for(
-                        _run_turn(), timeout=self._chat_timeout_seconds
-                    )
-                else:
-                    result = await _run_turn()
-            except (Exception, asyncio.CancelledError):
-                # Evict broken/cancelled Agent instance so the next message spawns cleanly
-                broken = self._sessions.pop(key, None)
-                self._last_active.pop(key, None)
-                await self._safe_exit(key, broken)
-                raise
-
-            self._sync_conversation_id(key, agent)
+            if self._backend == "sdk":
+                result = await self._run_sdk_turn(key, prompt, attachments)
+            else:
+                result = await self._run_cli_turn(key, prompt, attachments)
             self._last_active[key] = time.monotonic()
             return result
 
@@ -370,12 +516,13 @@ class AgentSessionManager:
         key: SessionKey = (platform, chat_id)
         prefs = self._get_prefs(key)
         return {
-            "active": key in self._sessions,
-            "model": prefs.model or "SDK 默认",
+            "backend": self._backend,
+            "active": key in self._sessions or bool(prefs.conversation_id),
+            "model": prefs.model or "默认",
             "workspaces": prefs.workspaces,
             "capabilities": prefs.enable_capabilities,
             "conversation_id": prefs.conversation_id,
-            "persistence_enabled": self._save_dir is not None,
+            "persistence_enabled": self._backend == "cli" or self._save_dir is not None,
             "total_active_sessions": len(self._sessions),
             "ttl_seconds": self._session_ttl_seconds,
         }
@@ -416,7 +563,7 @@ class AgentSessionManager:
         self._last_active.clear()
 
     @staticmethod
-    async def _safe_exit(key: SessionKey, agent: Optional[Agent]) -> None:
+    async def _safe_exit(key: SessionKey, agent: Optional[Any]) -> None:
         if agent is None:
             return
         try:

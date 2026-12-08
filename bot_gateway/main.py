@@ -100,6 +100,8 @@ def _build_weixin_channel(cfg: GatewayConfig) -> WeixinIlinkChannel:
 async def _run_gateway(cfg: GatewayConfig) -> None:
     agent_manager = AgentSessionManager(
         system_instructions=cfg.system_instructions,
+        backend=cfg.backend,
+        agy_bin=cfg.agy_bin,
         default_model=cfg.default_model,
         default_workspaces=cfg.default_workspaces,
         enable_capabilities=cfg.enable_capabilities,
