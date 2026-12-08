@@ -22,6 +22,9 @@ const isUser = computed(() => props.message.role === "user");
 const attachments = computed(() =>
   Array.isArray(props.message.attachments) ? props.message.attachments : []
 );
+const hasImage = computed(() =>
+  attachments.value.some((att) => att.kind === "image")
+);
 const html = computed(() =>
   isUser.value ? "" : renderMarkdown(props.message.content || "")
 );
@@ -59,7 +62,7 @@ async function onMarkdownClick(event) {
 </script>
 
 <template>
-  <article class="msg" :class="{ 'is-user': isUser, 'is-error': message.error }">
+  <article class="msg" :class="{ 'is-user': isUser, 'is-error': message.error, 'has-image': hasImage }">
     <Avatar
       v-if="!isUser"
       class="msg-avatar"
@@ -180,6 +183,14 @@ async function onMarkdownClick(event) {
   flex-direction: column;
   align-items: flex-end;
   max-width: 78%;
+}
+
+/* 带图片时不再限制气泡宽度，让图片占满内容区 */
+.msg.has-image .msg-body,
+.msg.is-user.has-image .msg-body {
+  flex: 1 1 auto;
+  max-width: 100%;
+  align-items: stretch;
 }
 
 .msg-meta {
@@ -347,7 +358,7 @@ async function onMarkdownClick(event) {
 
 .att-image {
   display: block;
-  max-width: 220px;
+  max-width: min(100%, 480px);
   overflow: hidden;
   border: 1px solid var(--border);
   border-radius: var(--radius);
@@ -355,9 +366,9 @@ async function onMarkdownClick(event) {
 
 .att-image img {
   display: block;
-  max-width: 100%;
-  max-height: 220px;
-  object-fit: cover;
+  width: 100%;
+  height: auto;
+  background: var(--surface-2);
 }
 
 .att-file {
@@ -383,6 +394,13 @@ async function onMarkdownClick(event) {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+@media (max-width: 768px) {
+  /* 移动端图片铺满内容区宽度 */
+  .att-image {
+    max-width: 100%;
+  }
 }
 
 @media (hover: none) {
