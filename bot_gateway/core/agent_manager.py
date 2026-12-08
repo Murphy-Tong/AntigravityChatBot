@@ -28,7 +28,11 @@ SDK_COMMON_MODELS: tuple[str, ...] = (
     "gemini-4-carbon",
 )
 
-COMMON_MODELS: tuple[str, ...] = CLI_COMMON_MODELS
+SDK_TO_CLI_MODEL_ALIASES: dict[str, str | None] = {
+    "gemini-4-hydrogen": "Gemini 4 Hydrogen (Medium)",
+    "gemini-4-carbon": "Gemini 4 Carbon (Medium)",
+    "gemini-3.8-flash": None,
+}
 
 
 @dataclass
@@ -368,8 +372,13 @@ class AgentSessionManager:
         cmd = [agy_path, "--output-format", "json"]
         if prefs.conversation_id:
             cmd.extend(["-r", prefs.conversation_id])
-        if prefs.model:
-            cmd.extend(["--model", prefs.model])
+        cli_model = (
+            SDK_TO_CLI_MODEL_ALIASES.get(prefs.model, prefs.model)
+            if prefs.model
+            else None
+        )
+        if cli_model:
+            cmd.extend(["--model", cli_model])
         cmd.extend(["-p", prompt_text])
 
         cwd: str | None = None

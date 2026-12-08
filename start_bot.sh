@@ -30,4 +30,22 @@ if [ ! -f "$MARKER_FILE" ] || [ "$REQ_FILE" -nt "$MARKER_FILE" ]; then
   touch "$MARKER_FILE"
 fi
 
+if [ "${1:-}" = "--restart" ]; then
+  shift
+  LOCK_FILE="bot_gateway/data/gateway.lock"
+  if [ -f "$LOCK_FILE" ]; then
+    OLD_PID="$(cat "$LOCK_FILE" 2>/dev/null || true)"
+    if [ -n "$OLD_PID" ] && kill -0 "$OLD_PID" 2>/dev/null; then
+      echo "正在停止旧网关进程 (PID=$OLD_PID)..."
+      kill "$OLD_PID" 2>/dev/null || true
+      for _ in $(seq 1 20); do
+        if ! kill -0 "$OLD_PID" 2>/dev/null; then
+          break
+        fi
+        sleep 0.25
+      done
+    fi
+  fi
+fi
+
 exec "$VENV_DIR/bin/python" -m bot_gateway.main "$@"
