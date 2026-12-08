@@ -1,7 +1,10 @@
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from enum import Enum
 from pathlib import Path
 from typing import Any
+
+ProgressCallback = Callable[[str, str], Awaitable[None]]
 
 
 class AttachmentKind(str, Enum):

@@ -16,6 +16,7 @@ class BaseChannel(ABC):
 
     name: str
     max_message_length: int = 4000
+    supports_streaming_edit: bool = False
 
     def __init__(self) -> None:
         self._pending_tasks: set[asyncio.Task[None]] = set()
@@ -84,4 +85,14 @@ class BaseChannel(ABC):
 
     async def send_typing(self, chat_id: str) -> None:
         """Optional hook to indicate the bot is processing a response."""
+        return None
+
+    async def send_placeholder(self, chat_id: str, text: str) -> str | None:
+        """Send an initial placeholder message and return its message_id if editable."""
+        return None
+
+    async def edit_rich_text(
+        self, chat_id: str, message_id: str, markdown_text: str
+    ) -> None:
+        """Update an existing message with new Markdown content."""
         return None

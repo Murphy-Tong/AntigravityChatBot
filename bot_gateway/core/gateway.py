@@ -166,12 +166,59 @@ class BotGateway:
 
         session_key = (msg.platform, msg.chat_id)
         typing_task = asyncio.create_task(self._typing_loop(channel, msg.chat_id))
+        stream_msg_id: str | None = None
+        if channel.supports_streaming_edit:
+            with contextlib.suppress(Exception):
+                stream_msg_id = await channel.send_placeholder(msg.chat_id, "⏳ 思考中...")
+
+        started_at = time.monotonic()
+        last_stream_edit = 0.0
+        last_wx_progress = started_at
+        last_status_note = ""
+
+        async def _on_progress(accumulated_text: str, status_note: str) -> None:
+            nonlocal last_stream_edit, last_wx_progress, last_status_note
+            now = time.monotonic()
+
+            if status_note:
+                last_status_note = status_note
+
+            if channel.supports_streaming_edit and stream_msg_id is not None:
+                if now - last_stream_edit < 1.2:
+                    return
+                preview = accumulated_text.strip()
+                if not preview and last_status_note:
+                    display = f"{last_status_note}..."
+                elif preview:
+                    max_preview = max(200, channel.max_message_length - 64)
+                    if len(preview) > max_preview:
+                        preview = preview[:max_preview] + "\n..."
+                    header = f"{last_status_note}\n\n" if last_status_note and not accumulated_text else ""
+                    display = f"{header}{preview} ▌"
+                else:
+                    return
+                last_stream_edit = now
+                with contextlib.suppress(Exception):
+                    await channel.edit_rich_text(msg.chat_id, stream_msg_id, display)
+                return
+
+            # Non-editable channels (e.g. Weixin): send throttled tool-progress notices
+            if (
+                status_note
+                and (now - started_at) >= 5.0
+                and (now - last_wx_progress) >= 10.0
+            ):
+                last_wx_progress = now
+                with contextlib.suppress(Exception):
+                    await channel.send_text(msg.chat_id, status_note)
+
         chat_task = asyncio.create_task(
             self._agent_manager.chat(
                 msg.platform,
                 msg.chat_id,
                 text,
                 attachments=msg.attachments,
+                on_progress=_on_progress,
             )
         )
         self._active_chat_tasks[session_key] = chat_task
@@ -194,7 +241,15 @@ class BotGateway:
         if not reply:
             reply = "（无文本输出）"
 
-        for chunk in split_text(reply, channel.max_message_length):
+        chunks = split_text(reply, channel.max_message_length)
+        if stream_msg_id is not None and chunks:
+            try:
+                await channel.edit_rich_text(msg.chat_id, stream_msg_id, chunks[0])
+                chunks = chunks[1:]
+            except Exception:
+                logger.debug("Final edit_rich_text failed; sending normally.")
+
+        for chunk in chunks:
             await self._retry_send(channel, channel.send_rich_text, msg.chat_id, chunk)
 
         for attachment, caption in extract_local_attachments(reply):

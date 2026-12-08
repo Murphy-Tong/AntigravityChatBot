@@ -71,6 +71,7 @@ class TelegramChannel(BaseChannel):
 
     name = "telegram"
     max_message_length = 4096
+    supports_streaming_edit = True
 
     def __init__(
         self,
@@ -411,3 +412,44 @@ class TelegramChannel(BaseChannel):
             action=ChatAction.TYPING,
             **self._thread_kwargs(thread_id),
         )
+
+    async def send_placeholder(self, chat_id: str, text: str) -> str | None:
+        if self._app is None:
+            return None
+        target_chat, thread_id = parse_tg_chat_target(chat_id)
+        sent = await self._app.bot.send_message(
+            chat_id=target_chat,
+            text=text,
+            **self._thread_kwargs(thread_id),
+        )
+        return str(sent.message_id)
+
+    async def edit_rich_text(
+        self, chat_id: str, message_id: str, markdown_text: str
+    ) -> None:
+        if self._app is None:
+            return
+        from telegram.constants import ParseMode  # type: ignore[import-not-found]
+
+        target_chat, _ = parse_tg_chat_target(chat_id)
+        html_body = markdown_to_telegram_html(markdown_text)
+        try:
+            await self._app.bot.edit_message_text(
+                chat_id=target_chat,
+                message_id=int(message_id),
+                text=html_body,
+                parse_mode=ParseMode.HTML,
+                disable_web_page_preview=True,
+            )
+        except Exception as exc:
+            if "message is not modified" in str(exc).lower():
+                return
+            try:
+                await self._app.bot.edit_message_text(
+                    chat_id=target_chat,
+                    message_id=int(message_id),
+                    text=markdown_text,
+                )
+            except Exception as exc2:
+                if "message is not modified" not in str(exc2).lower():
+                    logger.debug("Telegram edit_rich_text failed: %s", exc2)

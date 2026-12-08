@@ -1,0 +1,60 @@
+# Antigravity Multi-Platform Bot Gateway (`ant-chat`)
+
+基于 **Antigravity (`agy` CLI / Python SDK)** 构建的高可用多平台聊天机器人网关，支持通过 **微信（个人号 ClawBot / iLink）** 与 **Telegram** 远程驱动本地 Antigravity Agent。
+
+---
+
+## 核心特性
+
+- **双后端免 Key / Key 灵活切换**
+  - **`agy` CLI 模式（默认推荐）**：直接复用本机已登录的 Google 账号 OAuth 订阅额度，**无需配置 `GEMINI_API_KEY`**。
+  - **Python SDK 模式**：支持 `GEMINI_API_KEY` 与 Vertex AI，提供原生多模态与工具调用流。
+- **双平台原生体验**
+  - **微信（iLink / ClawBot）**：长轮询免公网 IP 接入、终端扫码登录、图片/文件收发、排版美化、输入中提示、阶段性工具执行进度播报。
+  - **Telegram**：自动注册 `/` 命令菜单、原生 **Inline Keyboard 交互按钮**、打字机式**实时流式消息编辑**、HTML 富文本渲染、群聊 `@bot`/回复触发、话题群（Topics）隔离以及全媒体收发。
+- **高可用与跨平台**
+  - 跨重启持久化会话轨迹（`save_dir`）、隔离应用数据目录（`app_data_dir`）、断线指数退避重连、发送重试、单实例防重锁、滚动日志与超时自愈。
+  - 原生支持 **macOS / Linux / Windows**，提供一键引导与后台守护管理。
+
+---
+
+## 快速开始
+
+- **macOS / Linux**：
+  ```bash
+  ./start_bot.sh
+  ```
+- **Windows（CMD / PowerShell）**：
+  ```bat
+  start_bot.bat
+  ```
+
+首次运行会自动创建虚拟环境、安装依赖并进入**交互式引导向导**（选择通道、微信扫码自动填白名单、选择 `agy` CLI 或 SDK、设置默认模型与工作区）。
+
+### 后台守护管理（macOS/Linux 用 `./start_bot.sh`，Windows 用 `start_bot.bat`）
+
+```bash
+./start_bot.sh start     # 后台守护启动（-d / --daemon）
+./start_bot.sh status    # 查看运行状态与 PID
+./start_bot.sh logs -f   # 实时跟踪日志
+./start_bot.sh restart   # 后台重启
+./start_bot.sh stop      # 停止后台服务
+./start_bot.sh --setup   # 重新运行配置向导
+```
+
+---
+
+## 常用聊天命令
+
+| 命令 | 说明 |
+| :--- | :--- |
+| `/new`（或 `/reset`） | 新建对话并清空当前上下文（保留已选模型与工作区） |
+| `/stop`（或 `/cancel`） | 立即中断当前正在执行的耗时任务 |
+| `/model [模型名]` | 查看/切换模型（Telegram 下会弹出可点击按钮） |
+| `/mode [ro\|rw]` | 查看/切换权限模式（只读安全 / 读写与命令执行） |
+| `/ws [路径]` | 查看或切换工作区目录（目录不存在时自动创建） |
+| `/status` | 查看当前会话状态、持久化 ID、模型与工作区 |
+| `/id` | 查看当前 `user_id` 与 `chat_id` |
+| `/help` | 查看命令帮助 |
+
+更多技术细节与目录结构见 [bot_gateway/README.md](bot_gateway/README.md)。

@@ -9,7 +9,7 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any, Optional
 
-from .types import Attachment, AttachmentKind
+from .types import Attachment, AttachmentKind, ProgressCallback
 
 logger = logging.getLogger(__name__)
 
@@ -303,7 +303,11 @@ class AgentSessionManager:
             self._save_state()
 
     async def _run_sdk_turn(
-        self, key: SessionKey, prompt: str, attachments: tuple[Attachment, ...]
+        self,
+        key: SessionKey,
+        prompt: str,
+        attachments: tuple[Attachment, ...],
+        on_progress: ProgressCallback | None = None,
     ) -> str:
         payload = self._build_sdk_payload(prompt, attachments)
         agent = await self._get_or_create_sdk_agent(key)
@@ -311,8 +315,38 @@ class AgentSessionManager:
         async def _exec() -> str:
             response = await agent.chat(payload)
             chunks: list[str] = []
-            async for token in response:
-                chunks.append(token)
+            last_emit = 0.0
+
+            async def _watch_tools() -> None:
+                tool_stream = getattr(response, "tool_calls", None)
+                if tool_stream is None or on_progress is None:
+                    return
+                try:
+                    async for call in tool_stream:
+                        name = getattr(call, "name", "tool")
+                        await on_progress("".join(chunks), f"🔧 正在调用: {name}")
+                except Exception:
+                    pass
+
+            tool_task = (
+                asyncio.create_task(_watch_tools())
+                if on_progress is not None
+                else None
+            )
+            try:
+                async for token in response:
+                    chunks.append(token)
+                    if on_progress is not None:
+                        now = time.monotonic()
+                        if now - last_emit >= 0.6:
+                            last_emit = now
+                            await on_progress("".join(chunks), "")
+            finally:
+                if tool_task is not None:
+                    tool_task.cancel()
+                    with contextlib.suppress(asyncio.CancelledError):
+                        await tool_task
+
             return "".join(chunks).strip()
 
         try:
@@ -365,9 +399,45 @@ class AgentSessionManager:
             )
         return stripped, None
 
+    @staticmethod
+    def _extract_stream_event(line: str) -> tuple[str, str | None, str | None, bool]:
+        """Parse one NDJSON line from agy stream-json into (text, tool_note, conv_id, is_final)."""
+        stripped = line.strip()
+        if not stripped:
+            return "", None, None, False
+        try:
+            data = json.loads(stripped)
+        except json.JSONDecodeError:
+            return stripped + "\n", None, None, False
+
+        if not isinstance(data, dict):
+            return "", None, None, False
+
+        conv_id = data.get("conversation_id") or data.get("session_id")
+        conv_str = str(conv_id) if conv_id else None
+        ev_type = str(data.get("type") or data.get("event") or "").lower()
+
+        tool_name = (
+            data.get("tool_name")
+            or data.get("tool")
+            or (data.get("name") if "tool" in ev_type or "call" in ev_type else None)
+        )
+        tool_note = f"🔧 正在调用: {tool_name}" if tool_name else None
+
+        is_final = ev_type in {"result", "done", "final", "complete"}
+        for field_name in ("delta", "text", "response", "result", "content", "message"):
+            val = data.get(field_name)
+            if isinstance(val, str) and val:
+                return val, tool_note, conv_str, is_final
+
+        return "", tool_note, conv_str, is_final
+
     async def _invoke_agy(
-        self, prefs: SessionPreferences, prompt_text: str
-    ) -> tuple[int, str, str]:
+        self,
+        prefs: SessionPreferences,
+        prompt_text: str,
+        on_progress: ProgressCallback | None = None,
+    ) -> tuple[int, str, str, str | None]:
         agy_path = resolve_agy_binary(self._agy_bin)
         if not agy_path:
             raise RuntimeError(
@@ -376,7 +446,8 @@ class AgentSessionManager:
                 "安装后在终端运行一次 `agy` 完成 Google 账号登录即可（无需 GEMINI_API_KEY）。"
             )
 
-        cmd = [agy_path, "--output-format", "json"]
+        output_fmt = "stream-json" if on_progress is not None else "json"
+        cmd = [agy_path, "--output-format", output_fmt]
         if prefs.conversation_id:
             cmd.extend(["-r", prefs.conversation_id])
         cli_model = (
@@ -410,13 +481,61 @@ class AgentSessionManager:
             stderr=asyncio.subprocess.PIPE,
             cwd=cwd,
         )
+
+        async def _communicate_stream() -> tuple[int, str, str, str | None]:
+            if on_progress is None or proc.stdout is None or proc.stderr is None:
+                stdout_b, stderr_b = await proc.communicate()
+                text, conv_id = self._parse_cli_output(
+                    stdout_b.decode("utf-8", errors="replace")
+                )
+                return (
+                    proc.returncode or 0,
+                    text,
+                    stderr_b.decode("utf-8", errors="replace"),
+                    conv_id,
+                )
+
+            stderr_task = asyncio.create_task(proc.stderr.read())
+            deltas: list[str] = []
+            final_text: str | None = None
+            conv_id: str | None = None
+            last_emit = 0.0
+
+            while True:
+                raw_line = await proc.stdout.readline()
+                if not raw_line:
+                    break
+                line = raw_line.decode("utf-8", errors="replace")
+                text_part, tool_note, ev_conv, is_final = self._extract_stream_event(line)
+                if ev_conv:
+                    conv_id = ev_conv
+                if is_final and text_part:
+                    final_text = text_part.strip()
+                elif text_part:
+                    deltas.append(text_part)
+
+                now = time.monotonic()
+                if tool_note or (text_part and now - last_emit >= 0.6):
+                    last_emit = now
+                    preview = final_text or "".join(deltas).strip()
+                    await on_progress(preview, tool_note or "")
+
+            await proc.wait()
+            stderr_b = await stderr_task
+            assembled = final_text if final_text is not None else "".join(deltas).strip()
+            return (
+                proc.returncode or 0,
+                assembled,
+                stderr_b.decode("utf-8", errors="replace"),
+                conv_id,
+            )
+
         try:
             if self._chat_timeout_seconds > 0:
-                stdout_b, stderr_b = await asyncio.wait_for(
-                    proc.communicate(), timeout=self._chat_timeout_seconds
+                return await asyncio.wait_for(
+                    _communicate_stream(), timeout=self._chat_timeout_seconds
                 )
-            else:
-                stdout_b, stderr_b = await proc.communicate()
+            return await _communicate_stream()
         except (asyncio.CancelledError, asyncio.TimeoutError):
             with contextlib.suppress(ProcessLookupError):
                 proc.kill()
@@ -424,20 +543,20 @@ class AgentSessionManager:
                 await proc.wait()
             raise
 
-        return (
-            proc.returncode or 0,
-            stdout_b.decode("utf-8", errors="replace"),
-            stderr_b.decode("utf-8", errors="replace"),
-        )
-
     async def _run_cli_turn(
-        self, key: SessionKey, prompt: str, attachments: tuple[Attachment, ...]
+        self,
+        key: SessionKey,
+        prompt: str,
+        attachments: tuple[Attachment, ...],
+        on_progress: ProgressCallback | None = None,
     ) -> str:
         prefs = self._get_prefs(key)
         prompt_text = self._build_cli_prompt(prompt, attachments)
         resuming = bool(prefs.conversation_id)
 
-        rc, stdout_text, stderr_text = await self._invoke_agy(prefs, prompt_text)
+        rc, reply_text, stderr_text, new_conv_id = await self._invoke_agy(
+            prefs, prompt_text, on_progress=on_progress
+        )
         if rc != 0 and resuming:
             logger.warning(
                 "agy resume failed for %s (conv_id=%s): %s; retrying fresh session.",
@@ -447,13 +566,14 @@ class AgentSessionManager:
             )
             prefs.conversation_id = None
             self._save_state()
-            rc, stdout_text, stderr_text = await self._invoke_agy(prefs, prompt_text)
+            rc, reply_text, stderr_text, new_conv_id = await self._invoke_agy(
+                prefs, prompt_text, on_progress=on_progress
+            )
 
         if rc != 0:
-            err = stderr_text.strip() or stdout_text.strip() or f"exit code {rc}"
+            err = stderr_text.strip() or reply_text.strip() or f"exit code {rc}"
             raise RuntimeError(f"agy CLI 执行失败：{err}")
 
-        reply_text, new_conv_id = self._parse_cli_output(stdout_text)
         if new_conv_id and prefs.conversation_id != new_conv_id:
             prefs.conversation_id = new_conv_id
             self._save_state()
@@ -468,17 +588,22 @@ class AgentSessionManager:
         chat_id: str,
         prompt: str,
         attachments: tuple[Attachment, ...] = (),
+        on_progress: ProgressCallback | None = None,
     ) -> str:
-        """Send a prompt (with optional attachments) via the configured backend."""
+        """Send a prompt (with optional attachments and streaming progress) via backend."""
         key: SessionKey = (platform, chat_id)
         lock = self._get_lock(key)
 
         async with lock:
             self._last_active[key] = time.monotonic()
             if self._backend == "sdk":
-                result = await self._run_sdk_turn(key, prompt, attachments)
+                result = await self._run_sdk_turn(
+                    key, prompt, attachments, on_progress=on_progress
+                )
             else:
-                result = await self._run_cli_turn(key, prompt, attachments)
+                result = await self._run_cli_turn(
+                    key, prompt, attachments, on_progress=on_progress
+                )
             self._last_active[key] = time.monotonic()
             return result
 
