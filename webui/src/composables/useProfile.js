@@ -39,7 +39,7 @@ function applyMode() {
   const mode = resolvedMode.value;
   document.documentElement.dataset.mode = mode;
   const meta = document.querySelector('meta[name="theme-color"]');
-  if (meta) meta.setAttribute("content", mode === "dark" ? "#0b0b0c" : "#fafafa");
+  if (meta) meta.setAttribute("content", mode === "dark" ? "#15130f" : "#faf6ec");
 }
 
 function bindMedia() {

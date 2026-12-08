@@ -142,11 +142,25 @@ onBeforeUnmount(() => document.removeEventListener("click", closeMenu));
   display: flex;
   align-items: center;
   gap: 6px;
-  padding: 8px 9px;
-  border-radius: var(--radius);
+  padding: 9px 9px 9px 11px;
+  border-radius: var(--radius-sm);
   cursor: pointer;
   transition: background var(--dur) var(--ease);
   content-visibility: auto;
+}
+
+/* 选中：苔绿细竖条 + 纸色底 */
+.chat-item::before {
+  content: "";
+  position: absolute;
+  top: 7px;
+  bottom: 7px;
+  left: 0;
+  width: 3px;
+  border-radius: 2px;
+  background: var(--accent);
+  opacity: 0;
+  transition: opacity var(--dur) var(--ease);
 }
 
 .chat-item:hover {
@@ -154,7 +168,12 @@ onBeforeUnmount(() => document.removeEventListener("click", closeMenu));
 }
 
 .chat-item.active {
-  background: var(--surface-3);
+  background: var(--surface);
+  box-shadow: var(--shadow-lift);
+}
+
+.chat-item.active::before {
+  opacity: 1;
 }
 
 .chat-item-main {
@@ -178,9 +197,12 @@ onBeforeUnmount(() => document.removeEventListener("click", closeMenu));
 .chat-item-meta {
   display: flex;
   gap: 6px;
-  margin-top: 1px;
+  margin-top: 2px;
   color: var(--text-3);
-  font-size: var(--text-11);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.03em;
 }
 
 .chat-item-rename {
@@ -220,7 +242,7 @@ onBeforeUnmount(() => document.removeEventListener("click", closeMenu));
 }
 
 .chat-item-more:hover {
-  background: var(--border);
+  background: var(--surface-3);
   color: var(--text);
 }
 

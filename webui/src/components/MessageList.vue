@@ -129,11 +129,11 @@ defineExpose({ scrollToBottom });
 .messages-inner {
   display: flex;
   flex-direction: column;
-  gap: 22px;
+  gap: 26px;
   width: 100%;
   max-width: var(--content-w);
   margin: 0 auto;
-  padding: 24px 24px 8px;
+  padding: 28px 24px 8px;
 }
 
 .messages-end {
@@ -144,48 +144,71 @@ defineExpose({ scrollToBottom });
   display: flex;
   flex-direction: column;
   align-items: center;
-  padding: 48px 12px 16px;
+  padding: 56px 12px 20px;
   text-align: center;
 }
 
 .welcome h2 {
-  margin: 14px 0 6px;
+  margin: 18px 0 8px;
   color: var(--text);
-  font-size: var(--text-22);
+  font-family: var(--font-serif);
+  font-size: var(--text-28);
   font-weight: 600;
-  letter-spacing: -0.01em;
+  letter-spacing: 0.02em;
+  line-height: 1.3;
 }
 
 .welcome p {
-  max-width: 380px;
+  max-width: 420px;
   color: var(--text-3);
   font-size: var(--text-13);
+  line-height: 1.7;
 }
 
+/* 快捷提问：便签纸，微微错位摆放 */
 .quick-prompts {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 8px;
-  margin-top: 22px;
-  max-width: 560px;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  width: 100%;
+  max-width: 520px;
+  margin-top: 30px;
 }
 
 .quick-chip {
-  padding: 7px 12px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-pill);
+  padding: 12px 14px;
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius-note);
   background: var(--surface);
   color: var(--text-2);
-  font-size: var(--text-12);
-  transition: border-color var(--dur) var(--ease), color var(--dur) var(--ease),
-    background var(--dur) var(--ease);
+  font-size: 12.5px;
+  line-height: 1.55;
+  text-align: left;
+  transition: transform var(--dur) var(--ease), border-color var(--dur) var(--ease),
+    box-shadow var(--dur) var(--ease), color var(--dur) var(--ease);
+}
+
+.quick-chip:nth-child(1) {
+  transform: rotate(-0.4deg);
+}
+
+.quick-chip:nth-child(2) {
+  transform: rotate(0.35deg);
+}
+
+.quick-chip:nth-child(3) {
+  transform: rotate(0.3deg);
+}
+
+.quick-chip:nth-child(4) {
+  transform: rotate(-0.3deg);
 }
 
 .quick-chip:hover {
-  border-color: var(--border-strong);
-  background: var(--surface-2);
+  border-color: var(--accent);
+  box-shadow: var(--shadow-lift);
   color: var(--text);
+  transform: translateY(-2px) rotate(0deg);
 }
 
 .jump-btn {
@@ -214,11 +237,22 @@ defineExpose({ scrollToBottom });
   }
 
   .welcome {
-    padding: 32px 4px 8px;
+    padding: 34px 4px 10px;
   }
 
   .welcome h2 {
-    font-size: var(--text-18);
+    font-size: var(--text-22);
+    margin-top: 14px;
+  }
+
+  .quick-prompts {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+    margin-top: 22px;
+  }
+
+  .quick-chip {
+    transform: none;
   }
 }
 </style>

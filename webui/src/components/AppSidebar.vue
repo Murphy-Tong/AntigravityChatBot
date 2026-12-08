@@ -49,7 +49,7 @@ defineExpose({
 <template>
   <aside class="sidebar">
     <div class="brand">
-      <Avatar :value="profile.assistant_avatar" :name="profile.assistant_name" :size="30" />
+      <Avatar :value="profile.assistant_avatar" :name="profile.assistant_name" :size="32" />
       <div class="brand-text">
         <div class="brand-name">{{ profile.assistant_name }}</div>
         <div class="brand-sub">v{{ overview.version || "0.1" }} · {{ modeLabel }}</div>
@@ -67,7 +67,7 @@ defineExpose({
       </button>
     </div>
 
-    <button class="btn btn-primary new-chat" type="button" @click="emit('create')">
+    <button class="btn new-chat" type="button" @click="emit('create')">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
         <path d="M12 5v14M5 12h14" stroke-linecap="round" />
       </svg>
@@ -136,16 +136,16 @@ defineExpose({
   width: var(--sidebar-w);
   flex-shrink: 0;
   height: 100%;
-  padding: 14px 12px 10px;
+  padding: 16px 12px 10px;
   border-right: 1px solid var(--border);
-  background: var(--surface);
+  background: var(--bg-2);
 }
 
 .brand {
   display: flex;
   align-items: center;
-  gap: 9px;
-  padding: 2px 4px 14px;
+  gap: 10px;
+  padding: 0 4px 16px;
 }
 
 .brand-text {
@@ -156,15 +156,21 @@ defineExpose({
 .brand-name {
   overflow: hidden;
   color: var(--text);
-  font-size: var(--text-13);
+  font-family: var(--font-serif);
+  font-size: var(--text-15);
   font-weight: 600;
+  letter-spacing: 0.02em;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .brand-sub {
+  margin-top: 1px;
   color: var(--text-3);
-  font-size: var(--text-11);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.04em;
   line-height: 1.4;
 }
 
@@ -174,17 +180,32 @@ defineExpose({
 
 .new-chat {
   width: 100%;
-  margin-bottom: 10px;
+  height: 38px;
+  margin-bottom: 12px;
   justify-content: flex-start;
-  height: 36px;
+  border-color: color-mix(in srgb, var(--accent) 34%, var(--border));
+  background: var(--surface);
+  color: var(--text);
+  font-weight: 500;
+  box-shadow: var(--shadow-lift);
+}
+
+.new-chat svg {
+  color: var(--accent);
+}
+
+.new-chat:hover:not(:disabled) {
+  border-color: var(--accent);
+  background: var(--surface);
+  color: var(--accent-strong);
 }
 
 .sidebar-footer {
   display: flex;
   align-items: center;
   gap: 2px;
-  margin-top: 8px;
-  padding-top: 8px;
+  margin-top: 10px;
+  padding-top: 10px;
   border-top: 1px solid var(--border);
 }
 
@@ -240,7 +261,9 @@ defineExpose({
   gap: 7px;
   padding: 8px 6px 2px;
   color: var(--text-3);
-  font-size: var(--text-11);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  letter-spacing: 0.04em;
 }
 
 .status-text {

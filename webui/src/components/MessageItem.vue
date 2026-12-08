@@ -184,22 +184,32 @@ async function onMarkdownClick(event) {
 
 .msg-meta {
   display: flex;
-  align-items: center;
+  align-items: baseline;
   gap: 8px;
-  margin-bottom: 4px;
+  margin-bottom: 5px;
   color: var(--text-3);
   font-size: var(--text-11);
   line-height: 1.4;
 }
 
 .msg-author {
-  color: var(--text-2);
-  font-weight: 500;
+  color: var(--text);
+  font-family: var(--font-serif);
+  font-size: 12.5px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+.msg-time {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.04em;
 }
 
 .user-bubble {
-  padding: 9px 13px;
-  border-radius: var(--radius-card);
+  padding: 10px 14px;
+  border: 1px solid var(--border);
+  border-radius: 14px 14px 4px 14px;
   background: var(--surface-2);
   color: var(--text);
   white-space: pre-wrap;
@@ -212,7 +222,7 @@ async function onMarkdownClick(event) {
 
 .user-text {
   font-size: var(--text-14);
-  line-height: 1.6;
+  line-height: 1.65;
 }
 
 .msg-markdown.is-streaming > :last-child::after {
@@ -314,7 +324,9 @@ async function onMarkdownClick(event) {
 .msg-action-time {
   padding: 0 7px;
   color: var(--text-3);
-  font-size: var(--text-11);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
 }
 
 .msg.is-error .msg-markdown {

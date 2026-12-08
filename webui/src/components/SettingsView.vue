@@ -95,38 +95,42 @@ onMounted(async () => {
   align-items: flex-start;
   justify-content: space-between;
   gap: 16px;
-  padding: 18px 24px 16px;
+  padding: 20px 26px 18px;
   border-bottom: 1px solid var(--border);
 }
 
 .settings-head h1 {
-  font-size: var(--text-18);
+  font-family: var(--font-serif);
+  font-size: 20px;
   font-weight: 600;
-  letter-spacing: -0.01em;
+  letter-spacing: 0.02em;
 }
 
 .settings-head p {
-  margin-top: 3px;
+  margin-top: 4px;
   color: var(--text-3);
   font-size: var(--text-12);
+  line-height: 1.6;
 }
 
 .settings-body {
   flex: 1;
   min-height: 0;
   display: grid;
-  grid-template-columns: 180px minmax(0, 1fr);
+  grid-template-columns: 190px minmax(0, 1fr);
 }
 
 .settings-nav {
   display: flex;
   flex-direction: column;
   gap: 2px;
-  padding: 14px 10px;
+  padding: 16px 12px;
   border-right: 1px solid var(--border);
+  background: var(--bg-2);
 }
 
 .nav-item {
+  position: relative;
   height: 34px;
   padding: 0 10px;
   border: none;
@@ -135,6 +139,20 @@ onMounted(async () => {
   color: var(--text-2);
   font-size: var(--text-13);
   text-align: left;
+  transition: background var(--dur) var(--ease), color var(--dur) var(--ease);
+}
+
+.nav-item::before {
+  content: "";
+  position: absolute;
+  top: 8px;
+  bottom: 8px;
+  left: 0;
+  width: 2px;
+  border-radius: 2px;
+  background: var(--accent);
+  opacity: 0;
+  transition: opacity var(--dur) var(--ease);
 }
 
 .nav-item:hover {
@@ -143,14 +161,18 @@ onMounted(async () => {
 }
 
 .nav-item.active {
-  background: var(--surface-2);
+  background: var(--surface);
   color: var(--text);
-  font-weight: 500;
+  font-weight: 600;
+}
+
+.nav-item.active::before {
+  opacity: 1;
 }
 
 .settings-content {
   min-height: 0;
-  padding: 22px 24px 32px;
+  padding: 26px;
   overflow-y: auto;
 }
 
@@ -198,7 +220,11 @@ onMounted(async () => {
   .nav-item.active {
     border-color: var(--accent);
     background: var(--accent-soft);
-    color: var(--accent);
+    color: var(--accent-strong);
+  }
+
+  .nav-item::before {
+    display: none;
   }
 
   .settings-content {

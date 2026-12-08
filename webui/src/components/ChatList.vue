@@ -71,19 +71,19 @@ defineExpose({ focusSearch });
   display: flex;
   align-items: center;
   gap: 7px;
-  height: 32px;
-  margin: 0 2px 6px;
+  height: 34px;
+  margin: 0 2px 10px;
   padding: 0 9px;
-  border: 1px solid transparent;
+  border: 1px solid var(--border);
   border-radius: var(--radius);
-  background: var(--surface-2);
+  background: var(--surface);
   color: var(--text-3);
-  transition: border-color var(--dur) var(--ease), background var(--dur) var(--ease);
+  transition: border-color var(--dur) var(--ease), box-shadow var(--dur) var(--ease);
 }
 
 .chat-list-search:focus-within {
-  border-color: var(--border-strong);
-  background: var(--surface);
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--border));
+  box-shadow: 0 0 0 3px var(--accent-soft);
 }
 
 .chat-list-search svg {
@@ -110,11 +110,12 @@ defineExpose({ focusSearch });
   padding: 1px 4px;
   border: 1px solid var(--border);
   border-radius: 4px;
-  background: var(--surface);
+  background: var(--surface-2);
   color: var(--text-3);
-  font-family: var(--font-sans);
+  font-family: var(--font-mono);
   font-size: 10px;
   line-height: 1.4;
+  letter-spacing: 0.04em;
 }
 
 .chat-list-scroll {
@@ -129,9 +130,10 @@ defineExpose({ focusSearch });
 }
 
 .chat-list-empty {
-  padding: 24px 10px;
+  padding: 26px 10px;
   color: var(--text-3);
   font-size: var(--text-12);
+  line-height: 1.7;
   text-align: center;
 }
 

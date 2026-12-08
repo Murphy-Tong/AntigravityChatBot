@@ -94,9 +94,10 @@ const permissionLabel = computed(
 .header-title {
   overflow: hidden;
   color: var(--text);
-  font-size: var(--text-14);
+  font-family: var(--font-serif);
+  font-size: var(--text-15);
   font-weight: 600;
-  letter-spacing: -0.005em;
+  letter-spacing: 0.02em;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -106,6 +107,11 @@ const permissionLabel = computed(
   align-items: center;
   gap: 6px;
   flex-shrink: 0;
+}
+
+.header-tags .pill {
+  font-size: 10.5px;
+  letter-spacing: 0.04em;
 }
 
 .header-actions {

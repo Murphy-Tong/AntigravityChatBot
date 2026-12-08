@@ -1,6 +1,9 @@
 :root {
   --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB",
     "Microsoft YaHei", "Segoe UI", sans-serif;
+  /* 手账气质：标题与品牌名走衬线 */
+  --font-serif: "Songti SC", "Noto Serif SC", "Source Han Serif SC", "Songti TC", Georgia,
+    "Times New Roman", serif;
   --font-mono: "JetBrains Mono", "SF Mono", "Fira Code", ui-monospace, SFMono-Regular, Menlo,
     monospace;
 
@@ -11,75 +14,89 @@
   --text-15: 15px;
   --text-18: 18px;
   --text-22: 22px;
+  --text-28: 28px;
 
   --space-1: 4px;
   --space-2: 8px;
   --space-3: 12px;
   --space-4: 16px;
+  --space-5: 20px;
   --space-6: 24px;
   --space-8: 32px;
 
-  --radius-sm: 8px;
+  --radius-sm: 7px;
   --radius: 10px;
-  --radius-card: 14px;
-  --radius-sheet: 20px;
+  --radius-card: 16px;
+  --radius-note: 12px;
+  --radius-sheet: 22px;
   --radius-pill: 999px;
 
-  --dur: 150ms;
+  --dur: 160ms;
   --ease: cubic-bezier(0.22, 0.61, 0.36, 1);
 
-  --sidebar-w: 264px;
-  --header-h: 56px;
-  --content-w: 760px;
+  --sidebar-w: 268px;
+  --header-h: 58px;
+  --content-w: 768px;
+
+  /* 纸纤维噪点，只铺在大面积背景上 */
+  --paper-noise: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='140' height='140' filter='url(%23n)' opacity='0.05'/%3E%3C/svg%3E");
 }
 
 :root,
 [data-mode="light"] {
   color-scheme: light;
-  --bg: #fafafa;
-  --surface: #ffffff;
-  --surface-2: #f4f4f5;
-  --surface-3: #eaeaec;
-  --border: #e4e4e7;
-  --border-strong: #d4d4d8;
-  --text: #18181b;
-  --text-2: #52525b;
-  --text-3: #8a8a93;
-  --accent: #18181b;
-  --accent-hover: #000000;
-  --accent-fg: #ffffff;
-  --accent-soft: rgba(24, 24, 27, 0.07);
-  --success: #3f8f5f;
-  --danger: #c4453b;
-  --danger-soft: rgba(196, 69, 59, 0.1);
-  --warn: #b5811f;
-  --overlay: rgba(16, 16, 18, 0.32);
-  --shadow-sheet: 0 18px 48px rgba(12, 12, 14, 0.16), 0 2px 8px rgba(12, 12, 14, 0.05);
-  --shadow-float: 0 8px 24px rgba(12, 12, 14, 0.1);
-  --highlight: #f1f1f3;
+  --bg: #faf6ec;
+  --bg-2: #f4eee0;
+  --surface: #fffdf6;
+  --surface-2: #f3ecdd;
+  --surface-3: #e9e0cc;
+  --border: #e7dcc7;
+  --border-strong: #d2c5ab;
+  --text: #2a251c;
+  --text-2: #584f41;
+  --text-3: #8a7f6c;
+  /* 苔绿：唯一强调色 */
+  --accent: #6b7a46;
+  --accent-hover: #59683a;
+  --accent-strong: #4f5c33;
+  --accent-fg: #fbf9f1;
+  --accent-soft: rgba(107, 122, 70, 0.12);
+  --success: #5b7a44;
+  --danger: #a6503c;
+  --danger-soft: rgba(166, 80, 60, 0.1);
+  --warn: #a87c22;
+  --overlay: rgba(43, 36, 25, 0.32);
+  --shadow-sheet: 0 18px 48px rgba(72, 58, 36, 0.16), 0 2px 8px rgba(72, 58, 36, 0.06);
+  --shadow-float: 0 8px 22px rgba(72, 58, 36, 0.12);
+  --shadow-lift: 0 3px 10px rgba(72, 58, 36, 0.09);
+  --highlight: #f7f1e3;
 }
 
 [data-mode="dark"] {
   color-scheme: dark;
-  --bg: #0b0b0c;
-  --surface: #131315;
-  --surface-2: #1b1b1e;
-  --surface-3: #232327;
-  --border: #27272a;
-  --border-strong: #3a3a40;
-  --text: #ededef;
-  --text-2: #a1a1aa;
-  --text-3: #71717a;
-  --accent: #ededef;
-  --accent-hover: #ffffff;
-  --accent-fg: #0b0b0c;
-  --accent-soft: rgba(237, 237, 239, 0.1);
-  --success: #5ca97a;
-  --danger: #d9635a;
-  --danger-soft: rgba(217, 99, 90, 0.14);
-  --warn: #c79a3f;
+  --bg: #15130f;
+  --bg-2: #1a1712;
+  --surface: #1d1a14;
+  --surface-2: #26221a;
+  --surface-3: #2f2a20;
+  --border: #332d22;
+  --border-strong: #4a4232;
+  --text: #f1e9da;
+  --text-2: #b7ac98;
+  --text-3: #8a7f6c;
+  --accent: #93a463;
+  --accent-hover: #a4b573;
+  --accent-strong: #b3c384;
+  --accent-fg: #14120d;
+  --accent-soft: rgba(147, 164, 99, 0.16);
+  --success: #93ad6f;
+  --danger: #ce7a62;
+  --danger-soft: rgba(206, 122, 98, 0.14);
+  --warn: #cfa24c;
   --overlay: rgba(0, 0, 0, 0.62);
-  --shadow-sheet: 0 18px 48px rgba(0, 0, 0, 0.55);
-  --shadow-float: 0 8px 24px rgba(0, 0, 0, 0.45);
-  --highlight: #1a1a1d;
+  --shadow-sheet: 0 18px 48px rgba(0, 0, 0, 0.6);
+  --shadow-float: 0 8px 22px rgba(0, 0, 0, 0.5);
+  --shadow-lift: 0 3px 10px rgba(0, 0, 0, 0.42);
+  --highlight: #1f1c15;
+  --paper-noise: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='140' height='140' filter='url(%23n)' opacity='0.035'/%3E%3C/svg%3E");
 }

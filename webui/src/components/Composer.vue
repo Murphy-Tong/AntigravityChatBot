@@ -180,16 +180,17 @@ defineExpose({ focus });
 .composer {
   max-width: var(--content-w);
   margin: 0 auto;
-  padding: 8px;
+  padding: 9px;
   border: 1px solid var(--border);
   border-radius: var(--radius-card);
   background: var(--surface);
+  box-shadow: var(--shadow-lift);
   transition: border-color var(--dur) var(--ease), box-shadow var(--dur) var(--ease);
 }
 
 .composer:focus-within {
-  border-color: var(--border-strong);
-  box-shadow: 0 2px 14px rgba(0, 0, 0, 0.05);
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--border));
+  box-shadow: 0 0 0 3px var(--accent-soft);
 }
 
 .pending {
@@ -264,8 +265,8 @@ defineExpose({ focus });
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 32px;
-  height: 32px;
+  width: 34px;
+  height: 34px;
   flex-shrink: 0;
   border: none;
   border-radius: var(--radius-sm);
@@ -317,12 +318,12 @@ defineExpose({ focus });
   align-items: center;
   justify-content: center;
   gap: 5px;
-  height: 32px;
-  min-width: 32px;
-  padding: 0 8px;
+  height: 34px;
+  min-width: 34px;
+  padding: 0;
   flex-shrink: 0;
   border: none;
-  border-radius: var(--radius-sm);
+  border-radius: 50%;
   background: var(--accent);
   color: var(--accent-fg);
   font-size: var(--text-12);
@@ -345,12 +346,14 @@ defineExpose({ focus });
 }
 
 .send-btn.is-stop {
+  padding: 0 12px;
+  border-radius: var(--radius-pill);
   background: var(--surface-2);
   color: var(--text);
 }
 
 .send-btn.is-stop:hover {
-  background: var(--border);
+  background: var(--surface-3);
 }
 
 .send-label {
@@ -359,10 +362,12 @@ defineExpose({ focus });
 
 .composer-hint {
   max-width: var(--content-w);
-  margin: 6px auto 0;
+  margin: 8px auto 0;
   padding: 0 2px;
   color: var(--text-3);
-  font-size: 10.5px;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.06em;
   text-align: center;
 }
 
@@ -373,7 +378,7 @@ defineExpose({ focus });
 
   .composer {
     padding: 6px;
-    border-radius: var(--radius);
+    border-radius: var(--radius-note);
   }
 
   .composer textarea {

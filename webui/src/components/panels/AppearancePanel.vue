@@ -99,7 +99,7 @@ async function saveAll() {
           </div>
           <input
             v-model="profile.assistant_avatar"
-            class="input"
+            class="input input-path"
             placeholder="图片地址或 preset:cat-orange"
           />
           <div class="preset-row">
@@ -135,7 +135,7 @@ async function saveAll() {
           </div>
           <input
             v-model="profile.user_avatar"
-            class="input"
+            class="input input-path"
             placeholder="图片地址或 preset:user-minimal"
           />
           <div class="preset-row">
@@ -222,12 +222,15 @@ async function saveAll() {
   padding: 8px;
   border-radius: var(--radius-sm);
   border: 1px solid var(--border);
-  background: #fafafa;
+  background: #faf6ec;
 }
 
-.mode-preview.mode-dark,
+.mode-preview.mode-dark {
+  background: #15130f;
+}
+
 .mode-preview.mode-system {
-  background: linear-gradient(110deg, #fafafa 0 50%, #131315 50% 100%);
+  background: linear-gradient(110deg, #faf6ec 0 50%, #15130f 50% 100%);
 }
 
 .preview-bar {
@@ -293,6 +296,13 @@ async function saveAll() {
   gap: 5px;
 }
 
+.input-path {
+  color: var(--text-3);
+  font-family: var(--font-mono);
+  font-size: var(--text-11);
+  letter-spacing: 0.01em;
+}
+
 .preset-chip {
   display: inline-flex;
   align-items: center;
@@ -342,6 +352,10 @@ async function saveAll() {
     height: 52px;
     padding: 6px;
     gap: 4px;
+  }
+
+  .panel-actions .btn {
+    width: 100%;
   }
 }
 </style>
