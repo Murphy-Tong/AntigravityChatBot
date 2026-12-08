@@ -83,6 +83,21 @@ class TestWebUI(unittest.TestCase):
             self.assertEqual(r_logs.status_code, 200)
             self.assertEqual(r_logs.json()["lines"], ["line1", "line2"])
 
+            # Upload image and verify inline file serving
+            r_up = client.post(
+                "/api/upload",
+                headers=headers,
+                files={"file": ("shot.png", b"\x89PNG\r\n\x1a\n", "image/png")},
+                data={"chat_id": "webui"},
+            )
+            self.assertEqual(r_up.status_code, 200)
+            up_data = r_up.json()
+            self.assertEqual(up_data["kind"], "image")
+
+            r_get = client.get(up_data["url"], headers=headers)
+            self.assertEqual(r_get.status_code, 200)
+            self.assertEqual(r_get.content, b"\x89PNG\r\n\x1a\n")
+
             # Static SPA served
             r_spa = client.get("/")
             self.assertEqual(r_spa.status_code, 200)

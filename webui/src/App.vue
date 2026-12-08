@@ -1,5 +1,12 @@
 <script setup>
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
+import { marked } from 'marked'
+import DOMPurify from 'dompurify'
+
+marked.setOptions({
+  breaks: true,
+  gfm: true,
+})
 
 const activeTab = ref('chat')
 const token = ref(localStorage.getItem('agybot_token') || '')
@@ -20,12 +27,17 @@ const overview = ref({
 // Chat state
 const chatInput = ref('')
 const chatSending = ref(false)
+const uploading = ref(false)
+const dragging = ref(false)
 const toolNote = ref('')
 const chatBoxRef = ref(null)
+const fileInputRef = ref(null)
+const pendingAttachments = ref([])
 const messages = ref([
   {
     role: 'assistant',
     content: '哼、连网页端也要来找我吗？有什么事快说，本喵忙着晒太阳呢喵~',
+    attachments: [],
   },
 ])
 
@@ -64,6 +76,20 @@ function authHeaders(extra = {}) {
   const headers = { ...extra }
   if (token.value) headers.Authorization = `Bearer ${token.value}`
   return headers
+}
+
+function withTokenUrl(url) {
+  if (!url || !token.value) return url
+  const sep = url.includes('?') ? '&' : '?'
+  return `${url}${sep}token=${encodeURIComponent(token.value)}`
+}
+
+function renderMarkdown(text) {
+  if (!text) return ''
+  const rawHtml = marked.parse(text)
+  return DOMPurify.sanitize(rawHtml, {
+    ADD_ATTR: ['target', 'rel'],
+  })
 }
 
 async function apiFetch(url, options = {}) {
@@ -132,13 +158,76 @@ function scrollToBottom() {
   })
 }
 
+async function uploadFiles(fileList) {
+  if (!fileList || fileList.length === 0) return
+  uploading.value = true
+  try {
+    for (const file of fileList) {
+      const fd = new FormData()
+      fd.append('file', file)
+      fd.append('chat_id', 'webui')
+      const data = await apiFetch('/api/upload', {
+        method: 'POST',
+        body: fd,
+      })
+      pendingAttachments.value.push(data)
+    }
+  } catch (e) {
+    showToast(`上传失败：${e.message}`)
+  } finally {
+    uploading.value = false
+  }
+}
+
+function onFilePicked(e) {
+  const files = e.target.files
+  if (files && files.length) {
+    uploadFiles(Array.from(files))
+  }
+  e.target.value = ''
+}
+
+function onPaste(e) {
+  const items = e.clipboardData?.items
+  if (!items) return
+  const files = []
+  for (const item of items) {
+    if (item.kind === 'file') {
+      const f = item.getAsFile()
+      if (f) files.push(f)
+    }
+  }
+  if (files.length > 0) {
+    e.preventDefault()
+    uploadFiles(files)
+  }
+}
+
+function onDrop(e) {
+  dragging.value = false
+  const files = e.dataTransfer?.files
+  if (files && files.length > 0) {
+    uploadFiles(Array.from(files))
+  }
+}
+
+function removePendingAttachment(idx) {
+  pendingAttachments.value.splice(idx, 1)
+}
+
 async function sendChat() {
   const text = chatInput.value.trim()
-  if (!text || chatSending.value) return
+  const atts = [...pendingAttachments.value]
+  if ((!text && atts.length === 0) || chatSending.value) return
 
   chatInput.value = ''
-  messages.value.push({ role: 'user', content: text })
-  const assistantMsg = { role: 'assistant', content: '⏳ 思考中...' }
+  pendingAttachments.value = []
+  messages.value.push({
+    role: 'user',
+    content: text,
+    attachments: atts,
+  })
+  const assistantMsg = { role: 'assistant', content: '⏳ 思考中...', attachments: [] }
   messages.value.push(assistantMsg)
   const msgIdx = messages.value.length - 1
   chatSending.value = true
@@ -149,7 +238,11 @@ async function sendChat() {
     const res = await fetch('/api/chat/stream', {
       method: 'POST',
       headers: authHeaders({ 'Content-Type': 'application/json' }),
-      body: JSON.stringify({ prompt: text, chat_id: 'webui' }),
+      body: JSON.stringify({
+        prompt: text,
+        chat_id: 'webui',
+        attachment_ids: atts.map((a) => a.id),
+      }),
     })
     if (res.status === 401) {
       needAuth.value = true
@@ -186,6 +279,7 @@ async function sendChat() {
             }
           } else if (currentEvent === 'done') {
             messages.value[msgIdx].content = payload.reply || '（无文本输出）'
+            messages.value[msgIdx].attachments = payload.attachments || []
             toolNote.value = ''
             scrollToBottom()
           } else if (currentEvent === 'error') {
@@ -224,7 +318,7 @@ async function resetWebSession() {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ reset: true }),
     })
-    messages.value = [{ role: 'assistant', content: '已开启新对话，说吧，又有什么事？' }]
+    messages.value = [{ role: 'assistant', content: '已开启新对话，说吧，又有什么事？', attachments: [] }]
     await loadSessions()
     showToast('网页会话已重置')
   } catch (e) {
@@ -346,11 +440,17 @@ onUnmounted(() => {
       </div>
 
       <!-- Tab 1: Chat -->
-      <section v-show="activeTab === 'chat'" class="panel chat-panel">
+      <section
+        v-show="activeTab === 'chat'"
+        :class="['panel', 'chat-panel', { dragging }]"
+        @dragover.prevent="dragging = true"
+        @dragleave.prevent="dragging = false"
+        @drop.prevent="onDrop"
+      >
         <header class="panel-header">
           <div>
             <h2>网页实时对话</h2>
-            <span class="sub">SSE 流式输出 · 工具进度实时反馈</span>
+            <span class="sub">支持 Markdown 渲染 · 图片/文件拖拽或粘贴上传 · SSE 流式输出</span>
           </div>
           <div class="header-actions">
             <span v-if="toolNote" class="tool-badge">{{ toolNote }}</span>
@@ -362,18 +462,71 @@ onUnmounted(() => {
         <div ref="chatBoxRef" class="chat-messages">
           <div v-for="(m, idx) in messages" :key="idx" :class="['msg-row', m.role]">
             <div class="avatar">{{ m.role === 'user' ? '🧑' : '🐱' }}</div>
-            <div class="bubble">{{ m.content }}</div>
+            <div class="bubble">
+              <div v-if="m.role === 'assistant'" class="md-body" v-html="renderMarkdown(m.content)"></div>
+              <div v-else-if="m.content" class="plain-user">{{ m.content }}</div>
+
+              <div v-if="m.attachments && m.attachments.length" class="att-list">
+                <template v-for="att in m.attachments" :key="att.id">
+                  <a
+                    v-if="att.kind === 'image'"
+                    :href="withTokenUrl(att.url)"
+                    target="_blank"
+                    class="att-img-link"
+                  >
+                    <img :src="withTokenUrl(att.url)" :alt="att.filename" class="att-img" />
+                  </a>
+                  <a
+                    v-else
+                    :href="withTokenUrl(att.url)"
+                    :download="att.filename"
+                    class="att-file-card"
+                  >
+                    📄 {{ att.filename }}
+                  </a>
+                </template>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div v-if="pendingAttachments.length" class="pending-bar">
+          <div v-for="(att, idx) in pendingAttachments" :key="att.id" class="pending-chip">
+            <img v-if="att.kind === 'image'" :src="withTokenUrl(att.url)" class="pending-thumb" />
+            <span>{{ att.filename }}</span>
+            <button type="button" class="chip-close" @click="removePendingAttachment(idx)">×</button>
           </div>
         </div>
 
         <form class="chat-input-bar" @submit.prevent="sendChat">
           <input
+            ref="fileInputRef"
+            type="file"
+            multiple
+            style="display: none"
+            @change="onFilePicked"
+          />
+          <button
+            type="button"
+            class="btn-ghost btn-upload"
+            title="上传图片或文件"
+            :disabled="uploading || chatSending"
+            @click="fileInputRef?.click()"
+          >
+            {{ uploading ? '⏳' : '📎' }}
+          </button>
+          <input
             v-model="chatInput"
             type="text"
-            placeholder="和小橘聊点什么，或直接下达任务..."
+            placeholder="和小橘聊点什么，支持粘贴/拖拽图片与文件..."
             :disabled="chatSending"
+            @paste="onPaste"
           />
-          <button type="submit" class="btn-primary" :disabled="chatSending || !chatInput.trim()">
+          <button
+            type="submit"
+            class="btn-primary"
+            :disabled="chatSending || (!chatInput.trim() && pendingAttachments.length === 0)"
+          >
             {{ chatSending ? '生成中...' : '发送' }}
           </button>
         </form>
@@ -641,6 +794,11 @@ onUnmounted(() => {
   overflow: hidden;
 }
 
+.panel.dragging {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent-soft);
+}
+
 .panel-header {
   padding: 16px 20px;
   border-bottom: 1px solid var(--border);
@@ -686,7 +844,7 @@ onUnmounted(() => {
 .msg-row {
   display: flex;
   gap: 10px;
-  max-width: 82%;
+  max-width: 85%;
 }
 
 .msg-row.user {
@@ -709,14 +867,145 @@ onUnmounted(() => {
   border-radius: 14px;
   background: rgba(30, 41, 59, 0.9);
   border: 1px solid var(--border);
-  white-space: pre-wrap;
-  line-height: 1.55;
+  line-height: 1.6;
   font-size: 14px;
+  overflow-wrap: anywhere;
+}
+
+.plain-user {
+  white-space: pre-wrap;
 }
 
 .msg-row.user .bubble {
   background: var(--accent-soft);
   border-color: rgba(249, 115, 22, 0.35);
+}
+
+.md-body :deep(p) {
+  margin: 0 0 8px;
+}
+
+.md-body :deep(p:last-child) {
+  margin-bottom: 0;
+}
+
+.md-body :deep(h1),
+.md-body :deep(h2),
+.md-body :deep(h3) {
+  margin: 10px 0 6px;
+  font-size: 15px;
+}
+
+.md-body :deep(pre) {
+  background: rgba(10, 14, 24, 0.95);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 10px 12px;
+  overflow-x: auto;
+  font-size: 12.5px;
+  margin: 8px 0;
+}
+
+.md-body :deep(code) {
+  background: rgba(148, 163, 184, 0.16);
+  padding: 1px 5px;
+  border-radius: 5px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12.5px;
+}
+
+.md-body :deep(pre code) {
+  background: transparent;
+  padding: 0;
+}
+
+.md-body :deep(ul),
+.md-body :deep(ol) {
+  margin: 6px 0;
+  padding-left: 20px;
+}
+
+.md-body :deep(table) {
+  border-collapse: collapse;
+  margin: 8px 0;
+  font-size: 13px;
+}
+
+.md-body :deep(th),
+.md-body :deep(td) {
+  border: 1px solid var(--border);
+  padding: 5px 10px;
+}
+
+.md-body :deep(a) {
+  color: var(--blue);
+}
+
+.att-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.att-img-link {
+  display: block;
+}
+
+.att-img {
+  max-width: 260px;
+  max-height: 220px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  object-fit: cover;
+  display: block;
+}
+
+.att-file-card {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: rgba(15, 23, 42, 0.8);
+  border: 1px solid var(--border);
+  color: var(--blue);
+  text-decoration: none;
+  font-size: 12.5px;
+}
+
+.pending-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 8px 20px 0;
+}
+
+.pending-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: rgba(30, 41, 59, 0.9);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 4px 8px;
+  font-size: 12px;
+}
+
+.pending-thumb {
+  width: 22px;
+  height: 22px;
+  border-radius: 4px;
+  object-fit: cover;
+}
+
+.chip-close {
+  background: transparent;
+  border: none;
+  cursor: pointer;
+  color: var(--muted);
+  font-size: 14px;
+  padding: 0 2px;
 }
 
 .chat-input-bar {
@@ -726,7 +1015,11 @@ onUnmounted(() => {
   border-top: 1px solid var(--border);
 }
 
-.chat-input-bar input,
+.btn-upload {
+  padding: 9px 12px;
+}
+
+.chat-input-bar input[type='text'],
 .field input,
 .field textarea,
 .field select,
@@ -740,7 +1033,7 @@ onUnmounted(() => {
   outline: none;
 }
 
-.chat-input-bar input {
+.chat-input-bar input[type='text'] {
   flex: 1;
 }
 

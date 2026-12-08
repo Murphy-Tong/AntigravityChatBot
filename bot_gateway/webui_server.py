@@ -2,14 +2,16 @@ import asyncio
 import contextlib
 import json
 import logging
+import mimetypes
 import os
+import uuid
 from pathlib import Path
 from typing import Any
 
 from starlette.applications import Starlette
 from starlette.middleware.cors import CORSMiddleware
 from starlette.requests import Request
-from starlette.responses import JSONResponse, Response
+from starlette.responses import FileResponse, JSONResponse, Response
 from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 from sse_starlette.sse import EventSourceResponse
@@ -21,8 +23,12 @@ from .core.agent_manager import (
     SDK_COMMON_MODELS,
     AgentSessionManager,
 )
+from .core.gateway import extract_local_attachments
+from .core.types import Attachment, AttachmentKind
 
 logger = logging.getLogger(__name__)
+
+_IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp"}
 
 
 def _update_env_keys(env_path: Path, updates: dict[str, str]) -> None:
@@ -56,7 +62,16 @@ def create_webui_app(
 ) -> Starlette:
     """Create the Starlette ASGI app serving REST/SSE APIs and the Vue 3 SPA."""
     active_web_tasks: dict[str, asyncio.Task[str]] = {}
+    served_files: dict[str, Attachment] = {}
     channels_list = list(registered_channels or [])
+
+    def _register_served_file(att: Attachment) -> str:
+        file_id = uuid.uuid4().hex
+        served_files[file_id] = att
+        if len(served_files) > 1000:
+            oldest = next(iter(served_files))
+            served_files.pop(oldest, None)
+        return file_id
 
     def _is_authorized(request: Request) -> bool:
         if not cfg.webui_token:
@@ -182,14 +197,78 @@ def create_webui_app(
 
         return JSONResponse({"ok": True, "updated": list(updates.keys())})
 
+    async def api_upload(request: Request) -> Response:
+        if not _is_authorized(request):
+            return _unauthorized()
+        form = await request.form()
+        upload = form.get("file")
+        chat_id = str(form.get("chat_id") or "webui").strip() or "webui"
+        if upload is None or not hasattr(upload, "read"):
+            return JSONResponse({"error": "Missing file field"}, status_code=400)
+
+        filename = Path(getattr(upload, "filename", None) or "upload.bin").name
+        content = await upload.read()
+        if not content:
+            return JSONResponse({"error": "Empty file"}, status_code=400)
+
+        target_dir = cfg.data_dir / "attachments" / "web" / chat_id
+        target_dir.mkdir(parents=True, exist_ok=True)
+        local_path = (target_dir / f"{uuid.uuid4().hex[:8]}_{filename}").resolve()
+        local_path.write_bytes(content)
+
+        mime = (
+            getattr(upload, "content_type", None)
+            or mimetypes.guess_type(filename)[0]
+            or "application/octet-stream"
+        )
+        ext = local_path.suffix.lower()
+        kind = (
+            AttachmentKind.IMAGE
+            if (mime.startswith("image/") or ext in _IMAGE_EXTS)
+            else AttachmentKind.FILE
+        )
+        att = Attachment(kind=kind, path=local_path, filename=filename, mime_type=mime)
+        file_id = _register_served_file(att)
+
+        return JSONResponse(
+            {
+                "id": file_id,
+                "kind": att.kind.value,
+                "filename": att.filename,
+                "mime_type": att.mime_type,
+                "url": f"/api/files/{file_id}",
+            }
+        )
+
+    async def api_get_file(request: Request) -> Response:
+        if not _is_authorized(request):
+            return _unauthorized()
+        file_id = request.path_params["file_id"]
+        att = served_files.get(file_id)
+        if att is None or not att.path.is_file():
+            return JSONResponse({"error": "File not found"}, status_code=404)
+        disposition = "inline" if att.kind == AttachmentKind.IMAGE else "attachment"
+        return FileResponse(
+            att.path,
+            media_type=att.mime_type,
+            filename=att.filename,
+            content_disposition_type=disposition,
+        )
+
     async def api_chat_stream(request: Request) -> Response:
         if not _is_authorized(request):
             return _unauthorized()
         body = await request.json()
         prompt = str(body.get("prompt") or "").strip()
         chat_id = str(body.get("chat_id") or "webui").strip() or "webui"
-        if not prompt:
-            return JSONResponse({"error": "prompt cannot be empty"}, status_code=400)
+        attachment_ids = body.get("attachment_ids") or []
+        attachments = tuple(
+            served_files[fid]
+            for fid in attachment_ids
+            if isinstance(fid, str) and fid in served_files
+        )
+        if not prompt and not attachments:
+            return JSONResponse({"error": "prompt or attachments required"}, status_code=400)
 
         queue: asyncio.Queue[dict[str, Any] | None] = asyncio.Queue()
 
@@ -210,9 +289,25 @@ def create_webui_app(
                     "web",
                     chat_id,
                     prompt,
+                    attachments=attachments,
                     on_progress=_on_progress,
                 )
                 status = agent_manager.get_session_status("web", chat_id)
+                outbound = extract_local_attachments(
+                    reply, search_dirs=status.get("workspaces") or []
+                )
+                out_meta = []
+                for att, caption in outbound:
+                    fid = _register_served_file(att)
+                    out_meta.append(
+                        {
+                            "id": fid,
+                            "kind": att.kind.value,
+                            "filename": att.filename,
+                            "caption": caption,
+                            "url": f"/api/files/{fid}",
+                        }
+                    )
                 await queue.put(
                     {
                         "event": "done",
@@ -220,6 +315,7 @@ def create_webui_app(
                             {
                                 "reply": reply,
                                 "conversation_id": status.get("conversation_id") or "",
+                                "attachments": out_meta,
                             },
                             ensure_ascii=False,
                         ),
@@ -288,6 +384,8 @@ def create_webui_app(
         Route("/api/sessions", api_sessions, methods=["GET"]),
         Route("/api/sessions/{platform}/{chat_id}/config", api_update_session, methods=["POST"]),
         Route("/api/config", api_update_global_config, methods=["POST"]),
+        Route("/api/upload", api_upload, methods=["POST"]),
+        Route("/api/files/{file_id}", api_get_file, methods=["GET"]),
         Route("/api/chat/stream", api_chat_stream, methods=["POST"]),
         Route("/api/chat/stop", api_chat_stop, methods=["POST"]),
         Route("/api/logs", api_logs, methods=["GET"]),
@@ -330,7 +428,6 @@ async def serve_webui(
         access_log=False,
     )
     server = uvicorn.Server(uv_config)
-    # Disable uvicorn's own signal handlers so BotGateway manages shutdown cleanly
     server.install_signal_handlers = lambda: None  # type: ignore[method-assign]
     logger.info("WebUI started at http://%s:%d", cfg.webui_host, cfg.webui_port)
     try:
