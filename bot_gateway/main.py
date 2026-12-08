@@ -12,10 +12,9 @@ from . import __version__
 from .channels.telegram import TelegramChannel
 from .channels.weixin_ilink import (
     WeixinIlinkChannel,
-    interactive_weixin_login,
     load_weixin_credentials,
 )
-from .cli_tools import manage_sessions, run_doctor, show_config
+from .cli_tools import manage_sessions, run_channel_login, run_doctor, show_config
 from .config import GatewayConfig
 from .core.agent_manager import AgentSessionManager
 from .core.gateway import BotGateway
@@ -212,7 +211,7 @@ def main() -> None:
             "  config         查看当前生效配置（敏感信息自动脱敏）\n"
             "  sessions       查看持久化会话（加 --clear 可清空）\n"
             "  setup          运行交互式配置向导\n"
-            "  login          微信 ClawBot 扫码登录\n"
+            "  login [平台]   登录或配置平台凭据（支持 weixin / telegram）\n"
             "  test           运行单元测试套件\n"
         ),
     )
@@ -233,6 +232,11 @@ def main() -> None:
             "test",
         ],
         help="可选子命令（省略则直接前台运行）",
+    )
+    parser.add_argument(
+        "target",
+        nargs="?",
+        help="可选子命令参数（例如 `login weixin` 或 `login telegram`）",
     )
     parser.add_argument(
         "-V",
@@ -316,8 +320,11 @@ def main() -> None:
         result = unittest.TextTestRunner(verbosity=2).run(suite)
         sys.exit(0 if result.wasSuccessful() else 1)
 
-    if args.weixin_login or args.action == "login":
-        asyncio.run(interactive_weixin_login(cfg_preview.weixin_cred_file, cfg_preview.weixin_base_url))
+    if args.weixin_login:
+        asyncio.run(run_channel_login(cfg_preview, args.env, platform="weixin"))
+        return
+    if args.action == "login":
+        asyncio.run(run_channel_login(cfg_preview, args.env, platform=args.target))
         return
 
     if args.setup or args.action == "setup" or not args.env.is_file():

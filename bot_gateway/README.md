@@ -54,8 +54,8 @@ bot_gateway/
 - `restart`：后台重启网关
 - `status`：查看运行状态与 PID
 - `logs`（或 `logs -f`）：查看最近日志 / 实时跟踪日志
-- `--setup`：重新运行配置引导向导
-- `--weixin-login`：仅重新扫码更新微信凭据
+- `setup`（或 `--setup`）：重新运行配置引导向导
+- `login [平台]`（如 `login weixin`、`login telegram`）：登录或配置指定平台的凭据
 
 ### 内置聊天命令
 - `/new`（或 `/reset`）：新建对话，清空当前上下文（保留已选模型与权限）

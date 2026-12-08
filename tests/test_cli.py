@@ -1,3 +1,4 @@
+import asyncio
 import contextlib
 import io
 import json
@@ -7,7 +8,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from bot_gateway.cli_tools import manage_sessions, run_doctor, show_config
+from bot_gateway.cli_tools import manage_sessions, run_channel_login, run_doctor, show_config
 from bot_gateway.config import GatewayConfig
 
 
@@ -74,6 +75,13 @@ class TestCliTools(unittest.TestCase):
                 code = run_doctor(cfg, env_path)
             self.assertIn(code, (0, 1))
             self.assertIn("环境诊断", buf.getvalue())
+
+    def test_login_rejects_unknown_platform(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            env_path = Path(tmp) / ".env"
+            cfg = GatewayConfig.from_env(env_path, override=True)
+            with self.assertRaises(ValueError):
+                asyncio.run(run_channel_login(cfg, env_path, platform="unknown_im"))
 
 
 if __name__ == "__main__":

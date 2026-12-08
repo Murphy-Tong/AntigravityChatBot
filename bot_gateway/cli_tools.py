@@ -136,3 +136,63 @@ def manage_sessions(cfg: GatewayConfig, clear: bool = False) -> None:
         ws = ", ".join(info.get("workspaces") or [])
         rw = "rw" if info.get("enable_capabilities") else "ro"
         print(f"- {key} | model={model} | mode={rw} | conv={conv_id} | ws={ws}")
+
+
+async def run_channel_login(
+    cfg: GatewayConfig,
+    env_file: Path,
+    platform: str | None = None,
+) -> None:
+    """Authenticate or configure credentials for a specific chat channel."""
+    from .channels.weixin_ilink import interactive_weixin_login
+
+    target = (platform or "").strip().lower()
+    if not target:
+        print("请选择要登录/配置凭据的平台：")
+        print("  1) weixin   - 微信 ClawBot 扫码登录")
+        print("  2) telegram - 配置并验证 Telegram Bot Token")
+        choice = input("请输入序号或平台名 [默认: weixin]: ").strip().lower()
+        if choice in {"", "1", "weixin"}:
+            target = "weixin"
+        elif choice in {"2", "telegram", "tg"}:
+            target = "telegram"
+        else:
+            raise ValueError(f"不支持的平台: {choice}")
+
+    if target in {"weixin", "wx"}:
+        await interactive_weixin_login(cfg.weixin_cred_file, cfg.weixin_base_url)
+        return
+
+    if target in {"telegram", "tg"}:
+        token = input("请输入 Telegram Bot Token (从 @BotFather 获取): ").strip()
+        if not token:
+            raise ValueError("Bot Token 不能为空。")
+        import httpx
+
+        async with httpx.AsyncClient(timeout=15.0) as http:
+            resp = await http.get(f"https://api.telegram.org/bot{token}/getMe")
+            data = resp.json()
+            if not resp.is_success or not data.get("ok"):
+                raise RuntimeError(f"Telegram Token 验证失败: {data}")
+            bot_user = data["result"].get("username", "")
+            print(f"验证成功！Bot 用户名: @{bot_user}")
+
+        if env_file.is_file():
+            lines = env_file.read_text(encoding="utf-8").splitlines()
+            updated = False
+            new_lines = []
+            for line in lines:
+                if line.startswith("TELEGRAM_BOT_TOKEN="):
+                    new_lines.append(f"TELEGRAM_BOT_TOKEN={token}")
+                    updated = True
+                elif line.startswith("ENABLE_TELEGRAM="):
+                    new_lines.append("ENABLE_TELEGRAM=true")
+                else:
+                    new_lines.append(line)
+            if not updated:
+                new_lines.append(f"TELEGRAM_BOT_TOKEN={token}")
+            env_file.write_text("\n".join(new_lines) + "\n", encoding="utf-8")
+            print(f"已更新 {env_file} 中的 TELEGRAM_BOT_TOKEN。")
+        return
+
+    raise ValueError(f"不支持的平台: {target}（可选: weixin, telegram）")

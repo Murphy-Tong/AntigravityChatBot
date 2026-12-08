@@ -43,7 +43,7 @@
 ./start_bot.sh config          # 查看生效配置（敏感信息自动脱敏）
 ./start_bot.sh sessions        # 查看持久化会话（--clear 可清空）
 ./start_bot.sh setup           # 运行交互式配置向导
-./start_bot.sh login           # 仅扫码登录微信 ClawBot
+./start_bot.sh login [平台]    # 登录/配置平台凭据（weixin / telegram）
 ./start_bot.sh test            # 运行全部单元测试
 ./start_bot.sh --version       # 查看版本
 ```
