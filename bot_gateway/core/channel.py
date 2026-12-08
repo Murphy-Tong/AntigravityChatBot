@@ -3,7 +3,8 @@ import logging
 from abc import ABC, abstractmethod
 from collections.abc import Awaitable, Callable
 
-from .types import IncomingMessage
+from .formatter import markdown_to_plain_pretty
+from .types import Attachment, IncomingMessage
 
 logger = logging.getLogger(__name__)
 
@@ -52,6 +53,19 @@ class BaseChannel(ABC):
     @abstractmethod
     async def send_text(self, chat_id: str, text: str) -> None:
         """Send a plain text message to the specified chat."""
+
+    async def send_rich_text(self, chat_id: str, markdown_text: str) -> None:
+        """Send Markdown-formatted text; subclasses may render native rich text."""
+        await self.send_text(chat_id, markdown_to_plain_pretty(markdown_text))
+
+    async def send_attachment(
+        self, chat_id: str, attachment: Attachment, caption: str = ""
+    ) -> None:
+        """Send an image or file attachment; subclasses should override with native upload."""
+        notice = f"[附件: {attachment.filename}]"
+        if caption:
+            notice = f"{caption}\n{notice}"
+        await self.send_text(chat_id, notice)
 
     async def send_typing(self, chat_id: str) -> None:
         """Optional hook to indicate the bot is processing a response."""

@@ -1,17 +1,60 @@
 import asyncio
 import contextlib
 import logging
+import mimetypes
+import re
 import time
 from collections.abc import Awaitable, Callable
 from pathlib import Path
 
 from .agent_manager import COMMON_MODELS, AgentSessionManager
 from .channel import BaseChannel
-from .types import IncomingMessage
+from .types import Attachment, AttachmentKind, IncomingMessage
 
 logger = logging.getLogger(__name__)
 
 CommandHandler = Callable[[BaseChannel, IncomingMessage, str], Awaitable[None]]
+
+_LOCAL_MEDIA_LINK_RE = re.compile(r"!?\[([^\]]*)\]\(([^)\s]+)\)")
+_IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp"}
+_MAX_OUTBOUND_FILE_BYTES = 50 * 1024 * 1024
+
+
+def extract_local_attachments(text: str) -> list[tuple[Attachment, str]]:
+    """Find local image/file links in Markdown replies so they can be sent natively."""
+    found: list[tuple[Attachment, str]] = []
+    seen_paths: set[Path] = set()
+
+    for match in _LOCAL_MEDIA_LINK_RE.finditer(text):
+        label, target = match.group(1), match.group(2)
+        if target.startswith(("http://", "https://")):
+            continue
+        raw_path = target.removeprefix("file://")
+        path = Path(raw_path).expanduser()
+        if not path.is_file():
+            continue
+        resolved = path.resolve()
+        if resolved in seen_paths:
+            continue
+        if resolved.stat().st_size > _MAX_OUTBOUND_FILE_BYTES:
+            continue
+
+        seen_paths.add(resolved)
+        ext = resolved.suffix.lower()
+        kind = AttachmentKind.IMAGE if ext in _IMAGE_EXTS else AttachmentKind.FILE
+        mime = mimetypes.guess_type(resolved.name)[0] or "application/octet-stream"
+        found.append(
+            (
+                Attachment(
+                    kind=kind,
+                    path=resolved,
+                    filename=resolved.name,
+                    mime_type=mime,
+                ),
+                label.strip(),
+            )
+        )
+    return found
 
 
 def split_text(text: str, max_length: int) -> list[str]:
@@ -82,7 +125,7 @@ class BotGateway:
     async def handle_incoming(self, msg: IncomingMessage) -> None:
         """Validate, route, and reply to an incoming message from any channel."""
         text = msg.text.strip()
-        if not text:
+        if not text and not msg.attachments:
             return
 
         channel = self._channels.get(msg.platform)
@@ -118,7 +161,12 @@ class BotGateway:
         session_key = (msg.platform, msg.chat_id)
         typing_task = asyncio.create_task(self._typing_loop(channel, msg.chat_id))
         chat_task = asyncio.create_task(
-            self._agent_manager.chat(msg.platform, msg.chat_id, text)
+            self._agent_manager.chat(
+                msg.platform,
+                msg.chat_id,
+                text,
+                attachments=msg.attachments,
+            )
         )
         self._active_chat_tasks[session_key] = chat_task
         try:
@@ -141,7 +189,12 @@ class BotGateway:
             reply = "（无文本输出）"
 
         for chunk in split_text(reply, channel.max_message_length):
-            await self._send_text_with_retry(channel, msg.chat_id, chunk)
+            await self._send_rich_text_with_retry(channel, msg.chat_id, chunk)
+
+        for attachment, caption in extract_local_attachments(reply):
+            await self._send_attachment_with_retry(
+                channel, msg.chat_id, attachment, caption
+            )
 
     async def _handle_command(
         self, channel: BaseChannel, msg: IncomingMessage, text: str
@@ -219,6 +272,50 @@ class BotGateway:
                         retries,
                     )
                     raise
+                await asyncio.sleep(attempt)
+
+    async def _send_rich_text_with_retry(
+        self,
+        channel: BaseChannel,
+        chat_id: str,
+        markdown_text: str,
+        retries: int = 3,
+    ) -> None:
+        for attempt in range(1, retries + 1):
+            try:
+                await channel.send_rich_text(chat_id, markdown_text)
+                return
+            except Exception:
+                if attempt >= retries:
+                    logger.exception(
+                        "Failed to send rich text via %s to %s after %d attempts",
+                        channel.name,
+                        chat_id,
+                        retries,
+                    )
+                    raise
+                await asyncio.sleep(attempt)
+
+    async def _send_attachment_with_retry(
+        self,
+        channel: BaseChannel,
+        chat_id: str,
+        attachment: Attachment,
+        caption: str = "",
+        retries: int = 2,
+    ) -> None:
+        for attempt in range(1, retries + 1):
+            try:
+                await channel.send_attachment(chat_id, attachment, caption)
+                return
+            except Exception:
+                if attempt >= retries:
+                    logger.exception(
+                        "Failed to send attachment %s via %s",
+                        attachment.filename,
+                        channel.name,
+                    )
+                    return
                 await asyncio.sleep(attempt)
 
     async def _cmd_model(

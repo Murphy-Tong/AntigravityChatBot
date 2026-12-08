@@ -10,6 +10,8 @@ from typing import Any, Optional
 import google.antigravity as ag_sdk
 from google.antigravity import Agent, CapabilitiesConfig, LocalAgentConfig
 
+from .types import Attachment, AttachmentKind
+
 logger = logging.getLogger(__name__)
 
 SessionKey = tuple[str, str]
@@ -221,17 +223,55 @@ class AgentSessionManager:
         lock = self._locks.get((platform, chat_id))
         return lock is not None and lock.locked()
 
-    async def chat(self, platform: str, chat_id: str, prompt: str) -> str:
-        """Send a prompt to the session's Agent and return the complete response text."""
+    def _build_chat_payload(
+        self, prompt: str, attachments: tuple[Attachment, ...]
+    ) -> Any:
+        if not attachments:
+            return prompt
+
+        sdk_types = getattr(ag_sdk, "types", None)
+        image_cls = getattr(sdk_types, "Image", None)
+        parts: list[Any] = []
+        extra_notes: list[str] = []
+
+        for att in attachments:
+            if att.kind == AttachmentKind.IMAGE and image_cls is not None:
+                from_file = getattr(image_cls, "from_file", None)
+                if callable(from_file):
+                    try:
+                        parts.append(from_file(str(att.path)))
+                        extra_notes.append(f"[图片: {att.filename} ({att.path})]")
+                        continue
+                    except Exception:
+                        logger.warning("Failed to load image %s via SDK types.Image", att.path)
+            extra_notes.append(f"[附件({att.kind.value}): {att.filename} -> {att.path}]")
+
+        text_body = prompt.strip() or "请查看并分析我发送的附件。"
+        if extra_notes:
+            text_body = f"{text_body}\n\n" + "\n".join(extra_notes)
+
+        if parts:
+            return [text_body, *parts]
+        return text_body
+
+    async def chat(
+        self,
+        platform: str,
+        chat_id: str,
+        prompt: str,
+        attachments: tuple[Attachment, ...] = (),
+    ) -> str:
+        """Send a prompt (with optional multimodal attachments) to the session's Agent."""
         key: SessionKey = (platform, chat_id)
         lock = self._get_lock(key)
+        payload = self._build_chat_payload(prompt, attachments)
 
         async with lock:
             agent = await self._get_or_create_agent(key)
             self._last_active[key] = time.monotonic()
 
             async def _run_turn() -> str:
-                response = await agent.chat(prompt)
+                response = await agent.chat(payload)
                 chunks: list[str] = []
                 async for token in response:
                     chunks.append(token)

@@ -1,11 +1,13 @@
 import asyncio
 import json
 import logging
+import mimetypes
+import uuid
 from pathlib import Path
 from typing import Any
 
 from ..core.channel import BaseChannel, MessageHandler
-from ..core.types import IncomingMessage
+from ..core.types import Attachment, AttachmentKind, IncomingMessage
 
 logger = logging.getLogger(__name__)
 
@@ -118,6 +120,7 @@ class WeixinIlinkChannel(BaseChannel):
         user_id: str,
         state_file: Path,
         base_url: str = DEFAULT_ILINK_BASE_URL,
+        attachments_dir: Path = Path("bot_gateway/data/attachments/weixin"),
     ) -> None:
         super().__init__()
         self._account_id = account_id
@@ -125,9 +128,69 @@ class WeixinIlinkChannel(BaseChannel):
         self._user_id = user_id
         self._state_file = state_file
         self._base_url = base_url
+        self._attachments_dir = attachments_dir
         self._client: Any = None
         self._runner_task: asyncio.Task[Any] | None = None
         self._stopping = False
+
+    async def _extract_inbound_attachments(
+        self, message: Any, chat_id: str
+    ) -> tuple[Attachment, ...]:
+        """Extract and download inbound media items when supported by weixin-ilink-client."""
+        download_fn = getattr(self._client, "download_media", None) or getattr(
+            self._client, "download_item", None
+        )
+        media_items = (
+            getattr(message, "media_items", None)
+            or getattr(message, "attachments", None)
+            or getattr(message, "items", None)
+            or ()
+        )
+        single_media = getattr(message, "media", None)
+        if single_media is not None and not media_items:
+            media_items = (single_media,)
+
+        if not media_items:
+            return ()
+
+        target_dir = self._attachments_dir / chat_id
+        target_dir.mkdir(parents=True, exist_ok=True)
+        results: list[Attachment] = []
+
+        for item in media_items:
+            data = getattr(item, "data", None)
+            if data is None and callable(download_fn):
+                try:
+                    data = await download_fn(item)
+                except Exception:
+                    logger.warning("Failed to download Weixin media item", exc_info=True)
+                    continue
+            if not isinstance(data, (bytes, bytearray)):
+                continue
+
+            filename = getattr(item, "filename", None) or "attachment.bin"
+            raw_kind = str(getattr(item, "kind", "")).lower()
+            if "image" in raw_kind:
+                kind = AttachmentKind.IMAGE
+            elif "video" in raw_kind:
+                kind = AttachmentKind.VIDEO
+            elif "voice" in raw_kind or "audio" in raw_kind:
+                kind = AttachmentKind.AUDIO
+            else:
+                kind = AttachmentKind.FILE
+
+            local_path = target_dir / f"{uuid.uuid4().hex[:8]}_{Path(filename).name}"
+            local_path.write_bytes(bytes(data))
+            mime = mimetypes.guess_type(filename)[0] or "application/octet-stream"
+            results.append(
+                Attachment(
+                    kind=kind,
+                    path=local_path.resolve(),
+                    filename=filename,
+                    mime_type=mime,
+                )
+            )
+        return tuple(results)
 
     async def start(self, on_message: MessageHandler) -> None:
         from weixin_ilink_client import (  # type: ignore[import-not-found]
@@ -148,13 +211,16 @@ class WeixinIlinkChannel(BaseChannel):
 
         async def _handle(message: InboundMessage) -> None:
             text = (getattr(message, "text", None) or "").strip()
-            if not text:
+            chat_id = str(message.from_user_id)
+            attachments = await self._extract_inbound_attachments(message, chat_id)
+            if not text and not attachments:
                 return
             incoming = IncomingMessage(
                 platform=self.name,
-                chat_id=str(message.from_user_id),
-                user_id=str(message.from_user_id),
+                chat_id=chat_id,
+                user_id=chat_id,
                 text=text,
+                attachments=attachments,
                 raw=message,
             )
             self._spawn_dispatch(on_message, incoming)
@@ -184,6 +250,32 @@ class WeixinIlinkChannel(BaseChannel):
         if self._client is None:
             raise RuntimeError("Weixin iLink client is not running.")
         await self._client.send_text(chat_id, text)
+
+    async def send_attachment(
+        self, chat_id: str, attachment: Attachment, caption: str = ""
+    ) -> None:
+        if self._client is None:
+            raise RuntimeError("Weixin iLink client is not running.")
+        from weixin_ilink_client import (  # type: ignore[import-not-found]
+            MediaKind,
+            OutboundMediaItem,
+            OutboundTextItem,
+        )
+
+        kind_map = {
+            AttachmentKind.IMAGE: MediaKind.IMAGE,
+            AttachmentKind.FILE: MediaKind.FILE,
+            AttachmentKind.VIDEO: getattr(MediaKind, "VIDEO", MediaKind.FILE),
+            AttachmentKind.AUDIO: getattr(MediaKind, "VOICE", MediaKind.FILE),
+        }
+        media_kind = kind_map.get(attachment.kind, MediaKind.FILE)
+        data = attachment.path.read_bytes()
+
+        items: list[Any] = []
+        if caption:
+            items.append(OutboundTextItem(caption))
+        items.append(OutboundMediaItem(media_kind, data, attachment.filename))
+        await self._client.send_items(chat_id, tuple(items))
 
     async def send_typing(self, chat_id: str) -> None:
         if self._client is None:

@@ -69,6 +69,7 @@ def _single_instance_lock(lock_path: Path):
 
 
 def _build_weixin_channel(cfg: GatewayConfig) -> WeixinIlinkChannel:
+    attachments_dir = cfg.data_dir / "attachments" / "weixin"
     if cfg.weixin_account_id and cfg.weixin_bot_token and cfg.weixin_user_id:
         return WeixinIlinkChannel(
             account_id=cfg.weixin_account_id,
@@ -76,6 +77,7 @@ def _build_weixin_channel(cfg: GatewayConfig) -> WeixinIlinkChannel:
             user_id=cfg.weixin_user_id,
             state_file=cfg.weixin_state_file,
             base_url=cfg.weixin_base_url,
+            attachments_dir=attachments_dir,
         )
 
     if cfg.weixin_cred_file.is_file():
@@ -86,6 +88,7 @@ def _build_weixin_channel(cfg: GatewayConfig) -> WeixinIlinkChannel:
             user_id=creds["user_id"],
             state_file=cfg.weixin_state_file,
             base_url=creds["base_url"],
+            attachments_dir=attachments_dir,
         )
 
     raise RuntimeError(
@@ -119,7 +122,12 @@ async def _run_gateway(cfg: GatewayConfig) -> None:
     if cfg.enable_telegram:
         if not cfg.telegram_bot_token:
             raise RuntimeError("ENABLE_TELEGRAM=true, but TELEGRAM_BOT_TOKEN is empty.")
-        gateway.register_channel(TelegramChannel(bot_token=cfg.telegram_bot_token))
+        gateway.register_channel(
+            TelegramChannel(
+                bot_token=cfg.telegram_bot_token,
+                attachments_dir=cfg.data_dir / "attachments" / "telegram",
+            )
+        )
 
     loop = asyncio.get_running_loop()
     main_task = asyncio.current_task()
