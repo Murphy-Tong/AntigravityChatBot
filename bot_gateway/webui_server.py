@@ -369,6 +369,77 @@ def create_webui_app(
             return JSONResponse({"stopped": True})
         return JSONResponse({"stopped": False})
 
+    profile_file = cfg.data_dir / "webui_profile.json"
+    avatar_dir = cfg.data_dir / "webui_avatars"
+    default_profile = {
+        "theme": "paper",
+        "assistant_name": "Antigravity",
+        "assistant_avatar": "preset:cat-orange",
+        "user_name": "Me",
+        "user_avatar": "preset:user-minimal",
+    }
+
+    def _read_profile() -> dict[str, str]:
+        data = dict(default_profile)
+        if profile_file.is_file():
+            with contextlib.suppress(Exception):
+                raw = json.loads(profile_file.read_text(encoding="utf-8"))
+                if isinstance(raw, dict):
+                    for k in default_profile:
+                        if isinstance(raw.get(k), str) and raw[k].strip():
+                            data[k] = raw[k].strip()
+        return data
+
+    async def api_get_profile(request: Request) -> Response:
+        if not _is_authorized(request):
+            return _unauthorized()
+        return JSONResponse(_read_profile())
+
+    async def api_update_profile(request: Request) -> Response:
+        if not _is_authorized(request):
+            return _unauthorized()
+        body = await request.json()
+        profile = _read_profile()
+        for k in default_profile:
+            if k in body and isinstance(body[k], str):
+                val = body[k].strip()
+                if val:
+                    profile[k] = val
+        profile_file.parent.mkdir(parents=True, exist_ok=True)
+        profile_file.write_text(
+            json.dumps(profile, ensure_ascii=False, indent=2), encoding="utf-8"
+        )
+        return JSONResponse({"ok": True, "profile": profile})
+
+    async def api_upload_avatar(request: Request) -> Response:
+        if not _is_authorized(request):
+            return _unauthorized()
+        form = await request.form()
+        upload = form.get("file")
+        if upload is None or not hasattr(upload, "read"):
+            return JSONResponse({"error": "Missing file field"}, status_code=400)
+        raw_name = Path(getattr(upload, "filename", None) or "avatar.png").name
+        ext = Path(raw_name).suffix.lower() or ".png"
+        if ext not in _IMAGE_EXTS and ext != ".svg":
+            return JSONResponse({"error": "Unsupported image format"}, status_code=400)
+        content = await upload.read()
+        if not content:
+            return JSONResponse({"error": "Empty file"}, status_code=400)
+        avatar_dir.mkdir(parents=True, exist_ok=True)
+        stored_name = f"avatar_{uuid.uuid4().hex[:12]}{ext}"
+        (avatar_dir / stored_name).write_bytes(content)
+        return JSONResponse({"url": f"/api/avatars/{stored_name}"})
+
+    async def api_get_avatar(request: Request) -> Response:
+        if not _is_authorized(request):
+            return _unauthorized()
+        filename = Path(request.path_params["filename"]).name
+        target = (avatar_dir / filename).resolve()
+        if not target.is_file() or target.parent != avatar_dir.resolve():
+            return JSONResponse({"error": "Avatar not found"}, status_code=404)
+        mime = mimetypes.guess_type(filename)[0] or "image/png"
+        return FileResponse(target, media_type=mime, content_disposition_type="inline")
+
     async def api_logs(request: Request) -> Response:
         if not _is_authorized(request):
             return _unauthorized()
@@ -381,6 +452,10 @@ def create_webui_app(
 
     routes: list[Any] = [
         Route("/api/overview", api_overview, methods=["GET"]),
+        Route("/api/profile", api_get_profile, methods=["GET"]),
+        Route("/api/profile", api_update_profile, methods=["POST"]),
+        Route("/api/avatar", api_upload_avatar, methods=["POST"]),
+        Route("/api/avatars/{filename}", api_get_avatar, methods=["GET"]),
         Route("/api/sessions", api_sessions, methods=["GET"]),
         Route("/api/sessions/{platform}/{chat_id}/config", api_update_session, methods=["POST"]),
         Route("/api/config", api_update_global_config, methods=["POST"]),
@@ -405,9 +480,40 @@ def create_webui_app(
     return app
 
 
+def _is_private_lan_ip(ip: str) -> bool:
+    """Return True if IPv4 address belongs to standard RFC1918 LAN ranges."""
+    if ip.startswith("192.168.") or ip.startswith("10."):
+        return True
+    if ip.startswith("172."):
+        parts = ip.split(".")
+        if len(parts) == 4 and parts[1].isdigit() and 16 <= int(parts[1]) <= 31:
+            return True
+    return False
+
+
 def _detect_lan_ip() -> str | None:
     """Best-effort detection of the primary LAN IPv4 address."""
     import socket
+    import subprocess
+    import sys
+
+    if sys.platform == "darwin":
+        for iface in ("en0", "en1"):
+            with contextlib.suppress(Exception):
+                out = subprocess.check_output(
+                    ["ipconfig", "getifaddr", iface],
+                    text=True,
+                    stderr=subprocess.DEVNULL,
+                    timeout=1.0,
+                ).strip()
+                if out and _is_private_lan_ip(out):
+                    return out
+
+    with contextlib.suppress(OSError):
+        for info in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET):
+            ip = info[4][0]
+            if isinstance(ip, str) and _is_private_lan_ip(ip):
+                return ip
 
     try:
         with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:

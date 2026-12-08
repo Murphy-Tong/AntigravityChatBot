@@ -97,6 +97,17 @@ def start_daemon(
     if proc.poll() is None and _is_pid_running(proc.pid):
         launcher = "start_bot.bat" if sys.platform == "win32" else "./start_bot.sh"
         print(f"网关已在后台启动 (PID={proc.pid})。")
+        if os.getenv("ENABLE_WEBUI", "true").strip().lower() not in {"0", "false", "no", "off"}:
+            port = os.getenv("WEBUI_PORT", "8787").strip() or "8787"
+            print(f"  WebUI 本机: http://127.0.0.1:{port}")
+            try:
+                from .webui_server import _detect_lan_ip
+
+                lan_ip = _detect_lan_ip()
+                if lan_ip:
+                    print(f"  WebUI 局域网: http://{lan_ip}:{port}")
+            except Exception:
+                pass
         print(f"  查看状态: {launcher} status")
         print(f"  实时日志: {launcher} logs -f")
         print(f"  停止服务: {launcher} stop")
