@@ -58,6 +58,21 @@ class BaseChannel(ABC):
         """Send Markdown-formatted text; subclasses may render native rich text."""
         await self.send_text(chat_id, markdown_to_plain_pretty(markdown_text))
 
+    async def send_options(
+        self,
+        chat_id: str,
+        text: str,
+        options: list[tuple[str, str]],
+    ) -> None:
+        """Send an interactive option menu (label, command_payload)."""
+        if not options:
+            await self.send_rich_text(chat_id, text)
+            return
+        lines = [text, ""]
+        for label, payload in options:
+            lines.append(f"- {label}：`{payload}`")
+        await self.send_rich_text(chat_id, "\n".join(lines))
+
     async def send_attachment(
         self, chat_id: str, attachment: Attachment, caption: str = ""
     ) -> None:

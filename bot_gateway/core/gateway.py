@@ -143,8 +143,9 @@ class BotGateway:
                 msg.platform,
                 msg.user_id,
             )
-            await self._send_text_with_retry(
+            await self._retry_send(
                 channel,
+                channel.send_text,
                 msg.chat_id,
                 f"未授权访问。如需使用，请将你的 user_id (`{msg.user_id}`) 加入白名单。",
             )
@@ -156,8 +157,9 @@ class BotGateway:
                 return
 
         if self._agent_manager.is_busy(msg.platform, msg.chat_id):
-            await self._send_text_with_retry(
+            await self._retry_send(
                 channel,
+                channel.send_text,
                 msg.chat_id,
                 "上一条请求仍在处理中，你的消息已加入排队（可发送 /stop 中断当前任务）。",
             )
@@ -193,11 +195,17 @@ class BotGateway:
             reply = "（无文本输出）"
 
         for chunk in split_text(reply, channel.max_message_length):
-            await self._send_rich_text_with_retry(channel, msg.chat_id, chunk)
+            await self._retry_send(channel, channel.send_rich_text, msg.chat_id, chunk)
 
         for attachment, caption in extract_local_attachments(reply):
-            await self._send_attachment_with_retry(
-                channel, msg.chat_id, attachment, caption
+            await self._retry_send(
+                channel,
+                channel.send_attachment,
+                msg.chat_id,
+                attachment,
+                caption,
+                retries=2,
+                raise_on_failure=False,
             )
 
     async def _handle_command(
@@ -252,73 +260,31 @@ class BotGateway:
         task = self._active_chat_tasks.get((msg.platform, msg.chat_id))
         if task is not None and not task.done():
             task.cancel()
-            await self._send_text_with_retry(channel, msg.chat_id, "正在中断当前任务...")
+            await self._retry_send(channel, channel.send_text, msg.chat_id, "正在中断当前任务...")
             return
-        await self._send_text_with_retry(channel, msg.chat_id, "当前没有正在执行的任务。")
+        await self._retry_send(channel, channel.send_text, msg.chat_id, "当前没有正在执行的任务。")
 
-    async def _send_text_with_retry(
+    async def _retry_send(
         self,
         channel: BaseChannel,
-        chat_id: str,
-        text: str,
+        sender: Callable[..., Awaitable[None]],
+        *args: object,
         retries: int = 3,
+        raise_on_failure: bool = True,
     ) -> None:
         for attempt in range(1, retries + 1):
             try:
-                await channel.send_text(chat_id, text)
+                await sender(*args)
                 return
             except Exception:
                 if attempt >= retries:
                     logger.exception(
-                        "Failed to send message via %s to %s after %d attempts",
+                        "Failed to deliver payload via %s after %d attempts",
                         channel.name,
-                        chat_id,
                         retries,
                     )
-                    raise
-                await asyncio.sleep(attempt)
-
-    async def _send_rich_text_with_retry(
-        self,
-        channel: BaseChannel,
-        chat_id: str,
-        markdown_text: str,
-        retries: int = 3,
-    ) -> None:
-        for attempt in range(1, retries + 1):
-            try:
-                await channel.send_rich_text(chat_id, markdown_text)
-                return
-            except Exception:
-                if attempt >= retries:
-                    logger.exception(
-                        "Failed to send rich text via %s to %s after %d attempts",
-                        channel.name,
-                        chat_id,
-                        retries,
-                    )
-                    raise
-                await asyncio.sleep(attempt)
-
-    async def _send_attachment_with_retry(
-        self,
-        channel: BaseChannel,
-        chat_id: str,
-        attachment: Attachment,
-        caption: str = "",
-        retries: int = 2,
-    ) -> None:
-        for attempt in range(1, retries + 1):
-            try:
-                await channel.send_attachment(chat_id, attachment, caption)
-                return
-            except Exception:
-                if attempt >= retries:
-                    logger.exception(
-                        "Failed to send attachment %s via %s",
-                        attachment.filename,
-                        channel.name,
-                    )
+                    if raise_on_failure:
+                        raise
                     return
                 await asyncio.sleep(attempt)
 
@@ -332,14 +298,14 @@ class BotGateway:
                 if info.get("backend") == "cli"
                 else SDK_COMMON_MODELS
             )
-            models_list = "\n".join(f"- {m}" for m in models)
-            await self._send_text_with_retry(
+            options = [(m, f"/model {m}") for m in models]
+            options.append(("恢复默认", "/model default"))
+            await self._retry_send(
                 channel,
+                channel.send_options,
                 msg.chat_id,
-                f"当前模型：{info['model']}（后端：{info.get('backend', 'cli')}）\n\n"
-                f"常用模型参考：\n{models_list}\n\n"
-                f"切换示例：/model {models[0]}\n"
-                "恢复默认：/model default",
+                f"当前模型：{info['model']}（后端：{info.get('backend', 'cli')}）\n请选择要切换的模型：",
+                options,
             )
             return
 
@@ -358,10 +324,15 @@ class BotGateway:
         current_mode = "读写/命令执行 (rw)" if info["capabilities"] else "只读安全 (ro)"
 
         if not arg:
-            await channel.send_text(
+            await self._retry_send(
+                channel,
+                channel.send_options,
                 msg.chat_id,
-                f"当前权限模式：{current_mode}\n"
-                "用法：/mode ro（只读）或 /mode rw（读写与命令执行）",
+                f"当前权限模式：{current_mode}\n请选择权限模式：",
+                [
+                    ("只读安全 (ro)", "/mode ro"),
+                    ("读写与命令执行 (rw)", "/mode rw"),
+                ],
             )
             return
 
@@ -446,8 +417,9 @@ class BotGateway:
         conv_id = info.get("conversation_id")
         conv_display = conv_id[:8] + "..." if conv_id else "新会话"
         persist_display = "已开启" if info.get("persistence_enabled") else "未开启"
-        await self._send_text_with_retry(
+        await self._retry_send(
             channel,
+            channel.send_options,
             msg.chat_id,
             f"平台：{msg.platform}（后端：{info.get('backend', 'cli')}）\n"
             f"会话状态：{active}（持久化：{persist_display}，ID：{conv_display}）\n"
@@ -456,6 +428,11 @@ class BotGateway:
             f"权限模式：{mode}\n"
             f"空闲回收：{info['ttl_seconds']} 秒\n"
             f"全局活跃会话数：{info['total_active_sessions']}",
+            [
+                ("新建对话", "/new"),
+                ("切换模型", "/model"),
+                ("切换权限", "/mode"),
+            ],
         )
 
     async def _cmd_id(

@@ -58,3 +58,9 @@ bot_gateway/
 - `/status`：查看当前会话状态（模型、工作区、权限、活跃状态、全局会话数）
 - `/id`：查看当前用户的 `user_id` 和 `chat_id`
 - `/help`：查看命令帮助
+
+### Telegram 专属增强
+- **命令菜单自动注册**：启动时自动注册 `/` 快捷命令提示，无需手打。
+- **内联交互按钮**：发送 `/model`、`/mode`、`/status` 会弹出原生点击按钮，一点即切。
+- **群聊与话题群（Topics）**：拉入群聊后支持 `@bot` 提及、回复 Bot 消息或 `/cmd@bot` 触发，并按 `message_thread_id` 隔离话题上下文。
+- **HTML 富文本与多媒体**：自动将 Markdown 转为 Telegram HTML 渲染，并支持图片、文档、视频、GIF、音频与语音的双向收发。
