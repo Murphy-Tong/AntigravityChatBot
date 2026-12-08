@@ -396,7 +396,8 @@ class AgentSessionManager:
         effective_soul = (prefs.soul or self._system_instructions or "").strip()
         if not prefs.conversation_id and effective_soul:
             text_body = (
-                f"[系统人设 / Soul]\n{effective_soul}\n\n"
+                "[系统人设 / Soul（本次对话最高优先级覆盖通用语气与默认助手风格）]\n"
+                f"{effective_soul}\n\n"
                 f"[用户消息]\n{text_body}"
             )
         return text_body
