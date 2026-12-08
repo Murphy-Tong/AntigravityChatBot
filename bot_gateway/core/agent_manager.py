@@ -389,11 +389,17 @@ class AgentSessionManager:
             return stripped, None
 
         if isinstance(data, dict):
-            conv_id = data.get("conversation_id") or data.get("session_id")
-            for field_name in ("response", "text", "result", "content", "message"):
-                val = data.get(field_name)
-                if isinstance(val, str):
-                    return val.strip(), str(conv_id) if conv_id else None
+            result_obj = data.get("result") if isinstance(data.get("result"), dict) else {}
+            conv_id = (
+                data.get("conversation_id")
+                or data.get("session_id")
+                or result_obj.get("conversation_id")
+            )
+            for container in (data, result_obj):
+                for field_name in ("response", "text", "result", "content", "message"):
+                    val = container.get(field_name)
+                    if isinstance(val, str) and val.strip():
+                        return val.strip(), str(conv_id) if conv_id else None
             return json.dumps(data, ensure_ascii=False, indent=2), (
                 str(conv_id) if conv_id else None
             )
@@ -413,22 +419,52 @@ class AgentSessionManager:
         if not isinstance(data, dict):
             return "", None, None, False
 
-        conv_id = data.get("conversation_id") or data.get("session_id")
-        conv_str = str(conv_id) if conv_id else None
         ev_type = str(data.get("type") or data.get("event") or "").lower()
+        step_obj = data.get("step_update") if isinstance(data.get("step_update"), dict) else {}
+        result_obj = data.get("result") if isinstance(data.get("result"), dict) else {}
 
+        conv_id = (
+            data.get("conversation_id")
+            or data.get("session_id")
+            or step_obj.get("conversation_id")
+            or result_obj.get("conversation_id")
+        )
+        conv_str = str(conv_id) if conv_id else None
+
+        # Tool / step progress detection
+        tool_note: str | None = None
         tool_name = (
             data.get("tool_name")
             or data.get("tool")
+            or step_obj.get("tool_name")
             or (data.get("name") if "tool" in ev_type or "call" in ev_type else None)
         )
-        tool_note = f"🔧 正在调用: {tool_name}" if tool_name else None
+        if tool_name:
+            tool_note = f"🔧 正在调用: {tool_name}"
+        elif ev_type == "step_update":
+            step_type = str(step_obj.get("step_type") or "")
+            state = str(step_obj.get("state") or "").upper()
+            if (
+                step_type
+                and step_type not in {"user_input", "agent_response", "thinking"}
+                and state == "ACTIVE"
+            ):
+                tool_note = f"🔧 正在执行: {step_type}"
 
         is_final = ev_type in {"result", "done", "final", "complete"}
-        for field_name in ("delta", "text", "response", "result", "content", "message"):
-            val = data.get(field_name)
-            if isinstance(val, str) and val:
-                return val, tool_note, conv_str, is_final
+        for container in (step_obj, result_obj, data):
+            for field_name in (
+                "text_delta",
+                "delta",
+                "text",
+                "response",
+                "result",
+                "content",
+                "message",
+            ):
+                val = container.get(field_name)
+                if isinstance(val, str) and val:
+                    return val, tool_note, conv_str, is_final
 
         return "", tool_note, conv_str, is_final
 
