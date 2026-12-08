@@ -1,13 +1,17 @@
 import asyncio
 import contextlib
+import copy
 import html as html_lib
 import json
 import logging
 import mimetypes
 import os
+import threading
+import time
 import uuid
 from pathlib import Path
 from typing import Any
+from urllib.parse import quote
 
 from starlette.applications import Starlette
 from starlette.middleware.cors import CORSMiddleware
@@ -57,6 +61,147 @@ _BUILDING_PAGE = """<!doctype html>
 </body>
 </html>
 """
+
+
+class ChatStore:
+    """Persisted web chat transcripts (title, timestamps, messages) in one JSON file."""
+
+    MAX_MESSAGES = 500
+
+    def __init__(self, path: Path) -> None:
+        self._path = path
+        self._lock = threading.Lock()
+        self._chats: dict[str, dict[str, Any]] = {}
+        self._load()
+
+    def _load(self) -> None:
+        if not self._path.is_file():
+            return
+        with contextlib.suppress(Exception):
+            raw = json.loads(self._path.read_text(encoding="utf-8"))
+            stored = raw.get("chats") if isinstance(raw, dict) else None
+            if isinstance(stored, dict):
+                self._chats = {
+                    str(key): value
+                    for key, value in stored.items()
+                    if isinstance(value, dict)
+                }
+
+    def _flush(self) -> None:
+        self._path.parent.mkdir(parents=True, exist_ok=True)
+        tmp_path = self._path.with_name(f"{self._path.name}.tmp")
+        tmp_path.write_text(
+            json.dumps({"chats": self._chats}, ensure_ascii=False, indent=2),
+            encoding="utf-8",
+        )
+        tmp_path.replace(self._path)
+
+    @staticmethod
+    def _summarize(text: str, limit: int = 28) -> str:
+        flat = " ".join(str(text or "").split())
+        if not flat:
+            return ""
+        return flat[:limit] + ("…" if len(flat) > limit else "")
+
+    def _ensure(self, chat_id: str) -> dict[str, Any]:
+        chat = self._chats.get(chat_id)
+        if chat is None:
+            now = time.time()
+            chat = {"title": "", "created_at": now, "updated_at": now, "messages": []}
+            self._chats[chat_id] = chat
+        chat.setdefault("messages", [])
+        return chat
+
+    def list_chats(self) -> list[dict[str, Any]]:
+        with self._lock:
+            items: list[dict[str, Any]] = []
+            for chat_id, chat in self._chats.items():
+                messages = chat.get("messages") or []
+                preview = ""
+                for msg in reversed(messages):
+                    if msg.get("role") == "assistant" and msg.get("content"):
+                        preview = self._summarize(msg["content"], 60)
+                        break
+                items.append(
+                    {
+                        "chat_id": chat_id,
+                        "title": chat.get("title") or "新对话",
+                        "created_at": chat.get("created_at") or 0,
+                        "updated_at": chat.get("updated_at") or 0,
+                        "message_count": len(messages),
+                        "preview": preview,
+                    }
+                )
+            items.sort(key=lambda item: item["updated_at"], reverse=True)
+            return items
+
+    def get_chat(self, chat_id: str) -> dict[str, Any] | None:
+        with self._lock:
+            chat = self._chats.get(chat_id)
+            return copy.deepcopy(chat) if chat is not None else None
+
+    def create_chat(self, title: str = "") -> dict[str, Any]:
+        with self._lock:
+            chat_id = f"web-{uuid.uuid4().hex[:8]}"
+            while chat_id in self._chats:
+                chat_id = f"web-{uuid.uuid4().hex[:8]}"
+            now = time.time()
+            chat = {
+                "title": title.strip(),
+                "created_at": now,
+                "updated_at": now,
+                "messages": [],
+            }
+            self._chats[chat_id] = chat
+            self._flush()
+            return {"chat_id": chat_id, **copy.deepcopy(chat)}
+
+    def rename_chat(self, chat_id: str, title: str) -> bool:
+        with self._lock:
+            chat = self._chats.get(chat_id)
+            if chat is None:
+                return False
+            chat["title"] = title.strip()
+            chat["updated_at"] = time.time()
+            self._flush()
+            return True
+
+    def delete_chat(self, chat_id: str) -> bool:
+        with self._lock:
+            if self._chats.pop(chat_id, None) is None:
+                return False
+            self._flush()
+            return True
+
+    def append_message(
+        self,
+        chat_id: str,
+        role: str,
+        content: str,
+        attachments: list[dict[str, Any]] | None = None,
+        preview_text: str = "",
+    ) -> dict[str, Any]:
+        with self._lock:
+            chat = self._ensure(chat_id)
+            now = time.time()
+            message = {
+                "id": f"m-{uuid.uuid4().hex[:12]}",
+                "role": role,
+                "content": content,
+                "attachments": list(attachments or []),
+                "created_at": now,
+            }
+            messages = chat["messages"]
+            messages.append(message)
+            if len(messages) > self.MAX_MESSAGES:
+                del messages[: len(messages) - self.MAX_MESSAGES]
+            if not chat.get("title") and role == "user":
+                derived = self._summarize(preview_text or content)
+                if derived:
+                    chat["title"] = derived
+            chat["updated_at"] = now
+            self._flush()
+            return copy.deepcopy(message)
 
 
 class LazyStaticFiles:
@@ -128,6 +273,15 @@ def create_webui_app(
     active_web_tasks: dict[str, asyncio.Task[str]] = {}
     served_files: dict[str, Attachment] = {}
     channels_list = list(registered_channels or [])
+    chats = ChatStore(cfg.data_dir / "webui_chats.json")
+    attachments_root = (cfg.data_dir / "attachments").resolve()
+
+    def _attachment_url(local_path: Path) -> str:
+        """Build a restart-safe URL for a file under the attachments directory."""
+        with contextlib.suppress(ValueError):
+            rel = local_path.resolve().relative_to(attachments_root)
+            return "/api/attachments/" + "/".join(quote(part) for part in rel.parts)
+        return ""
 
     def _register_served_file(att: Attachment) -> str:
         file_id = uuid.uuid4().hex
@@ -300,7 +454,7 @@ def create_webui_app(
                 "kind": att.kind.value,
                 "filename": att.filename,
                 "mime_type": att.mime_type,
-                "url": f"/api/files/{file_id}",
+                "url": _attachment_url(local_path) or f"/api/files/{file_id}",
             }
         )
 
@@ -319,6 +473,26 @@ def create_webui_app(
             content_disposition_type=disposition,
         )
 
+    async def api_get_attachment(request: Request) -> Response:
+        if not _is_authorized(request):
+            return _unauthorized()
+        platform = Path(request.path_params["platform"]).name
+        chat_id = Path(request.path_params["chat_id"]).name
+        filename = Path(request.path_params["filename"]).name
+        target = (attachments_root / platform / chat_id / filename).resolve()
+        if not target.is_file() or target.parent != attachments_root / platform / chat_id:
+            return JSONResponse({"error": "Attachment not found"}, status_code=404)
+        mime = mimetypes.guess_type(filename)[0] or "application/octet-stream"
+        disposition = (
+            "inline" if Path(filename).suffix.lower() in _IMAGE_EXTS else "attachment"
+        )
+        return FileResponse(
+            target,
+            media_type=mime,
+            filename=filename,
+            content_disposition_type=disposition,
+        )
+
     async def api_chat_stream(request: Request) -> Response:
         if not _is_authorized(request):
             return _unauthorized()
@@ -334,12 +508,33 @@ def create_webui_app(
         if not prompt and not attachments:
             return JSONResponse({"error": "prompt or attachments required"}, status_code=400)
 
+        in_meta: list[dict[str, Any]] = []
+        for fid in attachment_ids:
+            att = served_files.get(fid) if isinstance(fid, str) else None
+            if att is None:
+                continue
+            in_meta.append(
+                {
+                    "id": fid,
+                    "kind": att.kind.value,
+                    "filename": att.filename,
+                    "url": _attachment_url(att.path) or f"/api/files/{fid}",
+                }
+            )
+        chats.append_message(
+            chat_id,
+            "user",
+            prompt,
+            attachments=in_meta,
+            preview_text=prompt or (in_meta[0]["filename"] if in_meta else ""),
+        )
+
         queue: asyncio.Queue[dict[str, Any] | None] = asyncio.Queue()
 
         async def _on_progress(accumulated: str, status_note: str) -> None:
             await queue.put(
                 {
-                    "event": "progress",
+                    "event": "chunk",
                     "data": json.dumps(
                         {"text": accumulated, "note": status_note},
                         ensure_ascii=False,
@@ -372,12 +567,14 @@ def create_webui_app(
                             "url": f"/api/files/{fid}",
                         }
                     )
+                chats.append_message(chat_id, "assistant", reply, attachments=out_meta)
                 await queue.put(
                     {
                         "event": "done",
                         "data": json.dumps(
                             {
                                 "reply": reply,
+                                "text": reply,
                                 "conversation_id": status.get("conversation_id") or "",
                                 "attachments": out_meta,
                             },
@@ -436,7 +633,7 @@ def create_webui_app(
     profile_file = cfg.data_dir / "webui_profile.json"
     avatar_dir = cfg.data_dir / "webui_avatars"
     default_profile = {
-        "theme": "paper",
+        "mode": "system",
         "assistant_name": "Antigravity",
         "assistant_avatar": "preset:cat-orange",
         "user_name": "Me",
@@ -467,6 +664,8 @@ def create_webui_app(
         for k in default_profile:
             if k in body and isinstance(body[k], str):
                 val = body[k].strip()
+                if k == "mode" and val not in {"system", "light", "dark"}:
+                    continue
                 if val:
                     profile[k] = val
         profile_file.parent.mkdir(parents=True, exist_ok=True)
@@ -514,6 +713,52 @@ def create_webui_app(
         raw_lines = log_file.read_text(encoding="utf-8", errors="replace").splitlines()
         return JSONResponse({"lines": raw_lines[-lines_count:]})
 
+    async def api_chats_list(request: Request) -> Response:
+        if not _is_authorized(request):
+            return _unauthorized()
+        return JSONResponse({"chats": chats.list_chats()})
+
+    async def api_chats_create(request: Request) -> Response:
+        if not _is_authorized(request):
+            return _unauthorized()
+        body: dict[str, Any] = {}
+        with contextlib.suppress(Exception):
+            body = await request.json()
+        title = str(body.get("title") or "").strip()[:64]
+        return JSONResponse({"chat": chats.create_chat(title)}, status_code=201)
+
+    async def api_chat_get(request: Request) -> Response:
+        if not _is_authorized(request):
+            return _unauthorized()
+        chat_id = request.path_params["chat_id"]
+        chat = chats.get_chat(chat_id)
+        if chat is None:
+            return JSONResponse({"error": "Chat not found"}, status_code=404)
+        return JSONResponse({"chat_id": chat_id, **chat})
+
+    async def api_chat_rename(request: Request) -> Response:
+        if not _is_authorized(request):
+            return _unauthorized()
+        chat_id = request.path_params["chat_id"]
+        body: dict[str, Any] = {}
+        with contextlib.suppress(Exception):
+            body = await request.json()
+        title = str(body.get("title") or "").strip()[:64]
+        if not title:
+            return JSONResponse({"error": "title required"}, status_code=400)
+        if not chats.rename_chat(chat_id, title):
+            return JSONResponse({"error": "Chat not found"}, status_code=404)
+        return JSONResponse({"ok": True, "title": title})
+
+    async def api_chat_delete(request: Request) -> Response:
+        if not _is_authorized(request):
+            return _unauthorized()
+        chat_id = request.path_params["chat_id"]
+        existed = chats.delete_chat(chat_id)
+        with contextlib.suppress(Exception):
+            await agent_manager.reset_session("web", chat_id)
+        return JSONResponse({"ok": True, "existed": existed})
+
     routes: list[Any] = [
         Route("/api/overview", api_overview, methods=["GET"]),
         Route("/api/profile", api_get_profile, methods=["GET"]),
@@ -522,6 +767,12 @@ def create_webui_app(
         Route("/api/avatars/{filename}", api_get_avatar, methods=["GET"]),
         Route("/api/sessions", api_sessions, methods=["GET"]),
         Route("/api/sessions/{platform}/{chat_id}/config", api_update_session, methods=["POST"]),
+        Route("/api/chats", api_chats_list, methods=["GET"]),
+        Route("/api/chats", api_chats_create, methods=["POST"]),
+        Route("/api/chats/{chat_id}", api_chat_get, methods=["GET"]),
+        Route("/api/chats/{chat_id}", api_chat_delete, methods=["DELETE"]),
+        Route("/api/chats/{chat_id}/rename", api_chat_rename, methods=["POST"]),
+        Route("/api/attachments/{platform}/{chat_id}/{filename}", api_get_attachment, methods=["GET"]),
         Route("/api/config", api_update_global_config, methods=["POST"]),
         Route("/api/upload", api_upload, methods=["POST"]),
         Route("/api/files/{file_id}", api_get_file, methods=["GET"]),

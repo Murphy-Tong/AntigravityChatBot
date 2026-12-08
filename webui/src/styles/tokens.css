@@ -1,0 +1,85 @@
+:root {
+  --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB",
+    "Microsoft YaHei", "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono", "SF Mono", "Fira Code", ui-monospace, SFMono-Regular, Menlo,
+    monospace;
+
+  --text-11: 11px;
+  --text-12: 12px;
+  --text-13: 13px;
+  --text-14: 14px;
+  --text-15: 15px;
+  --text-18: 18px;
+  --text-22: 22px;
+
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-6: 24px;
+  --space-8: 32px;
+
+  --radius-sm: 8px;
+  --radius: 10px;
+  --radius-card: 14px;
+  --radius-sheet: 20px;
+  --radius-pill: 999px;
+
+  --dur: 150ms;
+  --ease: cubic-bezier(0.22, 0.61, 0.36, 1);
+
+  --sidebar-w: 264px;
+  --header-h: 56px;
+  --content-w: 760px;
+}
+
+:root,
+[data-mode="light"] {
+  color-scheme: light;
+  --bg: #fafafa;
+  --surface: #ffffff;
+  --surface-2: #f4f4f5;
+  --surface-3: #eaeaec;
+  --border: #e4e4e7;
+  --border-strong: #d4d4d8;
+  --text: #18181b;
+  --text-2: #52525b;
+  --text-3: #8a8a93;
+  --accent: #18181b;
+  --accent-hover: #000000;
+  --accent-fg: #ffffff;
+  --accent-soft: rgba(24, 24, 27, 0.07);
+  --success: #3f8f5f;
+  --danger: #c4453b;
+  --danger-soft: rgba(196, 69, 59, 0.1);
+  --warn: #b5811f;
+  --overlay: rgba(16, 16, 18, 0.32);
+  --shadow-sheet: 0 18px 48px rgba(12, 12, 14, 0.16), 0 2px 8px rgba(12, 12, 14, 0.05);
+  --shadow-float: 0 8px 24px rgba(12, 12, 14, 0.1);
+  --highlight: #f1f1f3;
+}
+
+[data-mode="dark"] {
+  color-scheme: dark;
+  --bg: #0b0b0c;
+  --surface: #131315;
+  --surface-2: #1b1b1e;
+  --surface-3: #232327;
+  --border: #27272a;
+  --border-strong: #3a3a40;
+  --text: #ededef;
+  --text-2: #a1a1aa;
+  --text-3: #71717a;
+  --accent: #ededef;
+  --accent-hover: #ffffff;
+  --accent-fg: #0b0b0c;
+  --accent-soft: rgba(237, 237, 239, 0.1);
+  --success: #5ca97a;
+  --danger: #d9635a;
+  --danger-soft: rgba(217, 99, 90, 0.14);
+  --warn: #c79a3f;
+  --overlay: rgba(0, 0, 0, 0.62);
+  --shadow-sheet: 0 18px 48px rgba(0, 0, 0, 0.55);
+  --shadow-float: 0 8px 24px rgba(0, 0, 0, 0.45);
+  --highlight: #1a1a1d;
+}

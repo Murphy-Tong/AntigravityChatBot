@@ -32,6 +32,8 @@
 
 首次运行会自动创建虚拟环境、安装依赖并进入**交互式引导向导**（选择通道、微信扫码自动填白名单、选择 `agy` CLI 或 SDK、设置默认模型与工作区）。
 
+若 `webui/dist` 尚未生成，`npm install && npm run build` 会在**后台异步执行**（日志见 `webui/build.log`），网关启动不被阻塞；构建期间打开 WebUI 会看到“正在后台构建”提示页，构建完成后自动刷新即可，无需重启服务。
+
 ### 命令行工具（macOS/Linux 用 `./start_bot.sh`，Windows 用 `start_bot.bat`，或 `pip install -e .` / `path install` 后直接用 `agybot`）
 
 ```bash
