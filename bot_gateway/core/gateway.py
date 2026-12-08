@@ -303,8 +303,9 @@ class BotGateway:
         existed = await self._agent_manager.reset_session(msg.platform, msg.chat_id)
         info = self._agent_manager.get_session_status(msg.platform, msg.chat_id)
         prefix = "已开启新会话（旧上下文已清空）。" if existed else "已准备好新会话。"
-        await self._send_text_with_retry(
+        await self._retry_send(
             channel,
+            channel.send_text,
             msg.chat_id,
             f"{prefix}\n当前模型：{info['model']}",
         )
@@ -433,8 +434,8 @@ class BotGateway:
                 continue
             p = Path(raw_path).expanduser().resolve()
             if p.exists() and not p.is_dir():
-                await self._send_text_with_retry(
-                    channel, msg.chat_id, f"路径已存在且不是目录：{p}"
+                await self._retry_send(
+                    channel, channel.send_text, msg.chat_id, f"路径已存在且不是目录：{p}"
                 )
                 return
             if not p.exists():
@@ -442,22 +443,23 @@ class BotGateway:
                     p.mkdir(parents=True, exist_ok=True)
                     created.append(str(p))
                 except OSError as exc:
-                    await self._send_text_with_retry(
-                        channel, msg.chat_id, f"创建目录失败：{p}（{exc}）"
+                    await self._retry_send(
+                        channel, channel.send_text, msg.chat_id, f"创建目录失败：{p}（{exc}）"
                     )
                     return
             resolved.append(str(p))
 
         if not resolved:
-            await self._send_text_with_retry(
-                channel, msg.chat_id, "请提供有效的工作区目录路径。"
+            await self._retry_send(
+                channel, channel.send_text, msg.chat_id, "请提供有效的工作区目录路径。"
             )
             return
 
         await self._agent_manager.set_workspaces(msg.platform, msg.chat_id, resolved)
         extra = f"\n已自动创建目录：{', '.join(created)}" if created else ""
-        await self._send_text_with_retry(
+        await self._retry_send(
             channel,
+            channel.send_text,
             msg.chat_id,
             f"已切换工作区为：{', '.join(resolved)}（已重置上下文，下一条消息生效）。{extra}",
         )

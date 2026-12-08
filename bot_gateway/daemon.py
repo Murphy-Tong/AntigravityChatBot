@@ -74,8 +74,11 @@ def start_daemon(
     log_file = data_dir / "gateway.log"
 
     cmd = [sys.executable, "-m", "bot_gateway.main", "--env", str(env_file)]
+    child_env = os.environ.copy()
+    child_env["BOT_DAEMON_CHILD"] = "1"
     kwargs: dict[str, object] = {
         "stdin": subprocess.DEVNULL,
+        "env": child_env,
     }
     if sys.platform == "win32":
         kwargs["creationflags"] = (

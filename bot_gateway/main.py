@@ -40,9 +40,10 @@ def _configure_logging(log_file: Path) -> None:
     root_logger.setLevel(logging.INFO)
     root_logger.handlers.clear()
 
-    stream_handler = logging.StreamHandler()
-    stream_handler.setFormatter(formatter)
-    root_logger.addHandler(stream_handler)
+    if os.getenv("BOT_DAEMON_CHILD") != "1":
+        stream_handler = logging.StreamHandler()
+        stream_handler.setFormatter(formatter)
+        root_logger.addHandler(stream_handler)
 
     file_handler = RotatingFileHandler(
         log_file, maxBytes=5 * 1024 * 1024, backupCount=3, encoding="utf-8"
