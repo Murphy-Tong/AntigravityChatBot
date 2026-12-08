@@ -4,7 +4,11 @@ import sys
 from pathlib import Path
 
 from .channels.weixin_ilink import interactive_weixin_login, load_weixin_credentials
-from .core.agent_manager import COMMON_MODELS, resolve_agy_binary
+from .core.agent_manager import (
+    CLI_COMMON_MODELS,
+    SDK_COMMON_MODELS,
+    resolve_agy_binary,
+)
 
 DEFAULT_ILINK_BASE_URL = "https://ilinkai.weixin.qq.com"
 
@@ -131,11 +135,12 @@ async def run_setup_wizard(env_path: Path, data_dir: Path = Path("bot_gateway/da
         )
 
     print("\n4. 选择默认模型（留空则使用默认，也可随时在聊天中用 /model 切换）：")
-    for idx, m in enumerate(COMMON_MODELS, start=1):
+    models_for_backend = CLI_COMMON_MODELS if backend == "cli" else SDK_COMMON_MODELS
+    for idx, m in enumerate(models_for_backend, start=1):
         print(f"   {idx}) {m}")
     model_choice = _prompt_text("   输入序号或模型名", default="")
-    if model_choice.isdigit() and 1 <= int(model_choice) <= len(COMMON_MODELS):
-        selected_model = COMMON_MODELS[int(model_choice) - 1]
+    if model_choice.isdigit() and 1 <= int(model_choice) <= len(models_for_backend):
+        selected_model = models_for_backend[int(model_choice) - 1]
     else:
         selected_model = model_choice
 

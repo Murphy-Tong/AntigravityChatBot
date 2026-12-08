@@ -15,11 +15,20 @@ logger = logging.getLogger(__name__)
 
 SessionKey = tuple[str, str]
 
-COMMON_MODELS: tuple[str, ...] = (
+CLI_COMMON_MODELS: tuple[str, ...] = (
+    "Gemini 4 Hydrogen (Medium)",
+    "Gemini 4 Carbon (Medium)",
+    "Gemini 4 Neon (Medium)",
+    "Claude Sonnet 5.5 (Medium)",
+    "Claude Opus 5.5 (Medium)",
+)
+
+SDK_COMMON_MODELS: tuple[str, ...] = (
     "gemini-4-hydrogen",
     "gemini-4-carbon",
-    "gemini-3.8-flash",
 )
+
+COMMON_MODELS: tuple[str, ...] = CLI_COMMON_MODELS
 
 
 @dataclass
@@ -121,9 +130,12 @@ class AgentSessionManager:
             key = self._decode_key(raw_key)
             if key is None or not isinstance(item, dict):
                 continue
+            saved_ws = [
+                ws for ws in (item.get("workspaces") or []) if Path(ws).is_dir()
+            ]
             self._prefs[key] = SessionPreferences(
                 model=item.get("model"),
-                workspaces=list(item.get("workspaces") or self._default_workspaces),
+                workspaces=saved_ws or list(self._default_workspaces),
                 enable_capabilities=bool(
                     item.get("enable_capabilities", self._default_capabilities)
                 ),
@@ -362,7 +374,17 @@ class AgentSessionManager:
             cmd.extend(["--model", prefs.model])
         cmd.extend(["-p", prompt_text])
 
-        cwd = prefs.workspaces[0] if prefs.workspaces else None
+        cwd: str | None = None
+        if prefs.workspaces:
+            candidate = Path(prefs.workspaces[0])
+            if candidate.is_dir():
+                cwd = str(candidate)
+            else:
+                logger.warning(
+                    "Configured workspace %s does not exist; falling back to %s",
+                    candidate,
+                    os.getcwd(),
+                )
         proc = await asyncio.create_subprocess_exec(
             *cmd,
             stdout=asyncio.subprocess.PIPE,

@@ -7,7 +7,11 @@ import time
 from collections.abc import Awaitable, Callable
 from pathlib import Path
 
-from .agent_manager import COMMON_MODELS, AgentSessionManager
+from .agent_manager import (
+    CLI_COMMON_MODELS,
+    SDK_COMMON_MODELS,
+    AgentSessionManager,
+)
 from .channel import BaseChannel
 from .types import Attachment, AttachmentKind, IncomingMessage
 
@@ -323,12 +327,18 @@ class BotGateway:
     ) -> None:
         info = self._agent_manager.get_session_status(msg.platform, msg.chat_id)
         if not arg:
-            models_list = "\n".join(f"- {m}" for m in COMMON_MODELS)
-            await channel.send_text(
+            models = (
+                CLI_COMMON_MODELS
+                if info.get("backend") == "cli"
+                else SDK_COMMON_MODELS
+            )
+            models_list = "\n".join(f"- {m}" for m in models)
+            await self._send_text_with_retry(
+                channel,
                 msg.chat_id,
-                f"当前模型：{info['model']}\n\n"
+                f"当前模型：{info['model']}（后端：{info.get('backend', 'cli')}）\n\n"
                 f"常用模型参考：\n{models_list}\n\n"
-                "切换示例：/model gemini-4-hydrogen\n"
+                f"切换示例：/model {models[0]}\n"
                 "恢复默认：/model default",
             )
             return
