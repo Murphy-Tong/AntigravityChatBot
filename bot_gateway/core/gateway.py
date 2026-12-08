@@ -24,18 +24,29 @@ _IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp"}
 _MAX_OUTBOUND_FILE_BYTES = 50 * 1024 * 1024
 
 
-def extract_local_attachments(text: str) -> list[tuple[Attachment, str]]:
+def extract_local_attachments(
+    text: str,
+    search_dirs: list[str] | None = None,
+) -> list[tuple[Attachment, str]]:
     """Find local image/file links in Markdown replies so they can be sent natively."""
     found: list[tuple[Attachment, str]] = []
     seen_paths: set[Path] = set()
+    base_dirs = [Path(d).expanduser() for d in (search_dirs or [])]
 
     for match in _LOCAL_MEDIA_LINK_RE.finditer(text):
         label, target = match.group(1), match.group(2)
         if target.startswith(("http://", "https://")):
             continue
         raw_path = target.removeprefix("file://")
-        path = Path(raw_path).expanduser()
-        if not path.is_file():
+        candidate = Path(raw_path).expanduser()
+        path: Path | None = candidate if candidate.is_file() else None
+        if path is None and not candidate.is_absolute():
+            for base in base_dirs:
+                joined = base / candidate
+                if joined.is_file():
+                    path = joined
+                    break
+        if path is None:
             continue
         resolved = path.resolve()
         if resolved in seen_paths:
@@ -252,7 +263,17 @@ class BotGateway:
         for chunk in chunks:
             await self._retry_send(channel, channel.send_rich_text, msg.chat_id, chunk)
 
-        for attachment, caption in extract_local_attachments(reply):
+        session_info = self._agent_manager.get_session_status(msg.platform, msg.chat_id)
+        outbound_atts = extract_local_attachments(
+            reply, search_dirs=session_info.get("workspaces") or []
+        )
+        for attachment, caption in outbound_atts:
+            logger.info(
+                "Sending outbound attachment %s (%s) via %s",
+                attachment.filename,
+                attachment.path,
+                channel.name,
+            )
             await self._retry_send(
                 channel,
                 channel.send_attachment,

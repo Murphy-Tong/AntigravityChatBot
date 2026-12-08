@@ -227,6 +227,11 @@ time.sleep(10)
             self.assertEqual(atts[0][0].path, p.resolve())
             self.assertEqual(atts[0][1], "报告")
 
+            # Relative path resolved against workspace search_dirs
+            rel_atts = extract_local_attachments("![图](doc.pdf)", search_dirs=[tmp])
+            self.assertEqual(len(rel_atts), 1)
+            self.assertEqual(rel_atts[0][0].path, p.resolve())
+
 
 if __name__ == "__main__":
     unittest.main()
