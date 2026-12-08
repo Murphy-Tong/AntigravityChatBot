@@ -63,19 +63,29 @@ async function onMarkdownClick(event) {
 
 <template>
   <article class="msg" :class="{ 'is-user': isUser, 'is-error': message.error, 'has-image': hasImage }">
-    <Avatar
-      v-if="!isUser"
-      class="msg-avatar"
-      :value="assistantAvatar"
-      :name="assistantName"
-      :size="28"
-    />
-
-    <div class="msg-body">
-      <div v-if="!isUser" class="msg-meta">
+    <header class="msg-head">
+      <template v-if="!isUser">
+        <Avatar
+          class="msg-avatar"
+          :value="assistantAvatar"
+          :name="assistantName"
+          :size="28"
+        />
         <span class="msg-author">{{ assistantName }}</span>
         <span v-if="message.createdAt" class="msg-time">{{ clockTime(message.createdAt) }}</span>
-      </div>
+      </template>
+      <template v-else>
+        <span v-if="message.createdAt" class="msg-time">{{ clockTime(message.createdAt) }}</span>
+        <Avatar
+          class="msg-avatar"
+          :value="userAvatar"
+          :name="userName"
+          :size="28"
+        />
+      </template>
+    </header>
+
+    <div class="msg-body">
 
       <div v-if="attachments.length" class="att-grid">
         <template v-for="att in attachments" :key="att.id || att.url">
@@ -139,68 +149,49 @@ async function onMarkdownClick(event) {
         >
           重新提问
         </button>
-        <span v-if="isUser && message.createdAt" class="msg-action-time">
-          {{ clockTime(message.createdAt) }}
-        </span>
       </div>
     </div>
-
-    <Avatar
-      v-if="isUser"
-      class="msg-avatar"
-      :value="userAvatar"
-      :name="userName"
-      :size="28"
-    />
   </article>
 </template>
 
 <style scoped>
 .msg {
   display: flex;
-  align-items: flex-start;
-  gap: 12px;
+  flex-direction: column;
+  gap: 6px;
 }
 
-.msg.is-user {
-  flex-direction: row;
+.msg-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text-3);
+  font-size: var(--text-11);
+  line-height: 1.4;
+}
+
+.msg.is-user .msg-head {
   justify-content: flex-end;
 }
 
 .msg-avatar {
-  margin-top: 20px;
+  flex-shrink: 0;
 }
 
 .msg-body {
   min-width: 0;
-  max-width: 100%;
-  flex: 1;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
 }
 
 .msg.is-user .msg-body {
-  flex: 0 1 auto;
-  display: flex;
-  flex-direction: column;
   align-items: flex-end;
-  max-width: 78%;
 }
 
-/* 带图片时不再限制气泡宽度，让图片占满内容区 */
-.msg.has-image .msg-body,
+/* 带图片时让图片占满内容区 */
 .msg.is-user.has-image .msg-body {
-  flex: 1 1 auto;
-  max-width: 100%;
   align-items: stretch;
-}
-
-.msg-meta {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-  margin-bottom: 5px;
-  color: var(--text-3);
-  font-size: var(--text-11);
-  line-height: 1.4;
 }
 
 .msg-author {
@@ -218,6 +209,8 @@ async function onMarkdownClick(event) {
 }
 
 .user-bubble {
+  align-self: flex-end;
+  max-width: 100%;
   padding: 10px 14px;
   border: 1px solid var(--border);
   border-radius: 14px 14px 4px 14px;
@@ -330,14 +323,6 @@ async function onMarkdownClick(event) {
 .msg-action:hover {
   background: var(--surface-2);
   color: var(--text);
-}
-
-.msg-action-time {
-  padding: 0 7px;
-  color: var(--text-3);
-  font-family: var(--font-mono);
-  font-size: 10.5px;
-  font-variant-numeric: tabular-nums;
 }
 
 .msg.is-error .msg-markdown {
