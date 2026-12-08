@@ -32,6 +32,11 @@ def _env_set(name: str) -> set[str]:
     return {item.strip() for item in val.split(",") if item.strip()}
 
 
+def _env_list(name: str) -> list[str]:
+    val = os.getenv(name, "")
+    return [item.strip() for item in val.split(",") if item.strip()]
+
+
 @dataclass(frozen=True)
 class GatewayConfig:
     """Unified runtime configuration for all channels and Antigravity Agent."""
@@ -39,6 +44,7 @@ class GatewayConfig:
     data_dir: Path
     system_instructions: str
     default_model: str | None
+    default_workspaces: list[str]
     enable_capabilities: bool
     allow_mode_switch: bool
     session_ttl_seconds: int
@@ -73,6 +79,10 @@ class GatewayConfig:
                 "You are an intelligent assistant powered by Antigravity. Reply concisely and clearly.",
             ),
             default_model=os.getenv("AGENT_MODEL", "").strip() or None,
+            default_workspaces=[
+                str(Path(p).expanduser().resolve())
+                for p in (_env_list("AGENT_WORKSPACES") or [os.getcwd()])
+            ],
             enable_capabilities=_env_bool("AGENT_ENABLE_CAPABILITIES", default=False),
             allow_mode_switch=_env_bool("AGENT_ALLOW_MODE_SWITCH", default=False),
             session_ttl_seconds=int(os.getenv("AGENT_SESSION_TTL", "3600")),

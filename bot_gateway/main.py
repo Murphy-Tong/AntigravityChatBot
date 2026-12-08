@@ -52,6 +52,7 @@ async def _run_gateway(cfg: GatewayConfig) -> None:
     agent_manager = AgentSessionManager(
         system_instructions=cfg.system_instructions,
         default_model=cfg.default_model,
+        default_workspaces=cfg.default_workspaces,
         enable_capabilities=cfg.enable_capabilities,
         allow_mode_switch=cfg.allow_mode_switch,
         session_ttl_seconds=cfg.session_ttl_seconds,

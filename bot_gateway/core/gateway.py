@@ -2,6 +2,7 @@ import asyncio
 import contextlib
 import logging
 from collections.abc import Awaitable, Callable
+from pathlib import Path
 
 from .agent_manager import COMMON_MODELS, AgentSessionManager
 from .channel import BaseChannel
@@ -55,6 +56,7 @@ class BotGateway:
             "/reset": self._cmd_new,
             "/model": self._cmd_model,
             "/mode": self._cmd_mode,
+            "/ws": self._cmd_workspace,
             "/status": self._cmd_status,
             "/id": self._cmd_id,
         }
@@ -142,6 +144,7 @@ class BotGateway:
             "/new (或 /reset) - 新建对话，清空当前上下文\n"
             "/model [模型名] - 查看或切换模型（如 /model gemini-4-hydrogen）\n"
             "/mode [ro|rw] - 查看或切换权限模式（只读 / 读写命令执行）\n"
+            "/ws [路径] - 查看或切换工作区目录\n"
             "/status - 查看当前会话状态\n"
             "/id - 查看你的 user_id 和 chat_id\n"
             "/help - 显示本帮助\n\n"
@@ -219,17 +222,53 @@ class BotGateway:
             f"已切换权限模式为：{new_mode}（已重置上下文，下一条消息生效）。",
         )
 
+    async def _cmd_workspace(
+        self, channel: BaseChannel, msg: IncomingMessage, arg: str
+    ) -> None:
+        info = self._agent_manager.get_session_status(msg.platform, msg.chat_id)
+        current_ws = ", ".join(info["workspaces"]) if info["workspaces"] else "未限制"
+        if not arg:
+            await channel.send_text(
+                msg.chat_id,
+                f"当前工作区：{current_ws}\n"
+                "切换示例：/ws ~/projects/my-app（多个路径用逗号分隔）",
+            )
+            return
+
+        resolved: list[str] = []
+        for raw_path in arg.split(","):
+            raw_path = raw_path.strip()
+            if not raw_path:
+                continue
+            p = Path(raw_path).expanduser().resolve()
+            if not p.is_dir():
+                await channel.send_text(msg.chat_id, f"目录不存在：{p}")
+                return
+            resolved.append(str(p))
+
+        if not resolved:
+            await channel.send_text(msg.chat_id, "请提供有效的工作区目录路径。")
+            return
+
+        await self._agent_manager.set_workspaces(msg.platform, msg.chat_id, resolved)
+        await channel.send_text(
+            msg.chat_id,
+            f"已切换工作区为：{', '.join(resolved)}（已重置上下文，下一条消息生效）。",
+        )
+
     async def _cmd_status(
         self, channel: BaseChannel, msg: IncomingMessage, _arg: str
     ) -> None:
         info = self._agent_manager.get_session_status(msg.platform, msg.chat_id)
         mode = "读写/命令执行 (rw)" if info["capabilities"] else "只读安全 (ro)"
         active = "运行中" if info["active"] else "待唤醒（下一条消息启动）"
+        ws_display = ", ".join(info["workspaces"]) if info["workspaces"] else "默认"
         await channel.send_text(
             msg.chat_id,
             f"平台：{msg.platform}\n"
             f"会话状态：{active}\n"
             f"当前模型：{info['model']}\n"
+            f"工作区：{ws_display}\n"
             f"权限模式：{mode}\n"
             f"空闲回收：{info['ttl_seconds']} 秒\n"
             f"全局活跃会话数：{info['total_active_sessions']}",

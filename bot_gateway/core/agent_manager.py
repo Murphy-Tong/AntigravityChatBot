@@ -1,7 +1,7 @@
 import asyncio
 import logging
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Optional
 
 from google.antigravity import Agent, CapabilitiesConfig, LocalAgentConfig
@@ -19,9 +19,10 @@ COMMON_MODELS: tuple[str, ...] = (
 
 @dataclass
 class SessionPreferences:
-    """Per-chat overrides for model selection and tool capabilities."""
+    """Per-chat overrides for model selection, workspaces, and tool capabilities."""
 
     model: str | None = None
+    workspaces: list[str] = field(default_factory=list)
     enable_capabilities: bool = False
 
 
@@ -32,12 +33,14 @@ class AgentSessionManager:
         self,
         system_instructions: str = "You are a helpful AI assistant connected via chat.",
         default_model: str | None = None,
+        default_workspaces: list[str] | None = None,
         enable_capabilities: bool = False,
         allow_mode_switch: bool = False,
         session_ttl_seconds: int = 3600,
     ) -> None:
         self._system_instructions = system_instructions
         self._default_model = default_model
+        self._default_workspaces = list(default_workspaces or [])
         self._default_capabilities = enable_capabilities
         self._allow_mode_switch = allow_mode_switch
         self._session_ttl_seconds = session_ttl_seconds
@@ -55,6 +58,7 @@ class AgentSessionManager:
         if prefs is None:
             prefs = SessionPreferences(
                 model=self._default_model,
+                workspaces=list(self._default_workspaces),
                 enable_capabilities=self._default_capabilities,
             )
             self._prefs[key] = prefs
@@ -66,6 +70,8 @@ class AgentSessionManager:
         }
         if prefs.model:
             kwargs["model"] = prefs.model
+        if prefs.workspaces:
+            kwargs["workspaces"] = prefs.workspaces
         if prefs.enable_capabilities:
             kwargs["capabilities"] = CapabilitiesConfig()
         return LocalAgentConfig(**kwargs)
@@ -150,6 +156,21 @@ class AgentSessionManager:
             if agent is not None:
                 await self._safe_exit(key, agent)
 
+    async def set_workspaces(
+        self, platform: str, chat_id: str, workspaces: list[str]
+    ) -> None:
+        """Update workspace paths for a chat session and reset active Agent."""
+        key: SessionKey = (platform, chat_id)
+        lock = self._get_lock(key)
+
+        async with lock:
+            prefs = self._get_prefs(key)
+            prefs.workspaces = workspaces
+            agent = self._sessions.pop(key, None)
+            self._last_active.pop(key, None)
+            if agent is not None:
+                await self._safe_exit(key, agent)
+
     def get_session_status(self, platform: str, chat_id: str) -> dict[str, Any]:
         """Return a snapshot of the session's active state and preferences."""
         key: SessionKey = (platform, chat_id)
@@ -157,6 +178,7 @@ class AgentSessionManager:
         return {
             "active": key in self._sessions,
             "model": prefs.model or "SDK 默认",
+            "workspaces": prefs.workspaces,
             "capabilities": prefs.enable_capabilities,
             "total_active_sessions": len(self._sessions),
             "ttl_seconds": self._session_ttl_seconds,

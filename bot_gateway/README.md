@@ -50,6 +50,7 @@ bot_gateway/
 - `/new`（或 `/reset`）：新建对话，清空当前上下文（保留已选模型与权限）
 - `/model [模型名]`：查看当前模型与常用列表，或切换模型（如 `/model gemini-4-hydrogen`、`/model default`）
 - `/mode [ro|rw]`：查看或切换权限模式（`ro` 只读安全 / `rw` 读写与命令执行）
-- `/status`：查看当前会话状态（模型、权限、活跃状态、全局会话数）
+- `/ws [路径]`：查看或切换当前工作区目录（如 `/ws ~/projects/my-app`）
+- `/status`：查看当前会话状态（模型、工作区、权限、活跃状态、全局会话数）
 - `/id`：查看当前用户的 `user_id` 和 `chat_id`
 - `/help`：查看命令帮助
