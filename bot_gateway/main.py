@@ -9,6 +9,7 @@ from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
 from . import __version__
+from .autostart import autostart_status, disable_autostart, enable_autostart
 from .channels.telegram import TelegramChannel
 from .channels.weixin_ilink import (
     WeixinIlinkChannel,
@@ -212,6 +213,7 @@ def main() -> None:
             "  sessions       查看持久化会话（加 --clear 可清空）\n"
             "  setup          运行交互式配置向导\n"
             "  login [平台]   登录或配置平台凭据（支持 weixin / telegram）\n"
+            "  autostart      开机自启管理（enable / disable / status）\n"
             "  test           运行单元测试套件\n"
         ),
     )
@@ -229,6 +231,7 @@ def main() -> None:
             "sessions",
             "setup",
             "login",
+            "autostart",
             "test",
         ],
         help="可选子命令（省略则直接前台运行）",
@@ -312,6 +315,22 @@ def main() -> None:
         return
     if args.action == "sessions":
         manage_sessions(cfg_preview, clear=args.clear)
+        return
+    if args.action == "autostart":
+        sub = (args.target or "status").strip().lower()
+        if sub == "enable":
+            try:
+                enable_autostart(args.env, data_dir)
+            except RuntimeError as exc:
+                print(exc)
+                sys.exit(1)
+        elif sub == "disable":
+            disable_autostart()
+        elif sub == "status":
+            autostart_status()
+        else:
+            print(f"未知 autostart 子命令: {sub}（可选: enable / disable / status）")
+            sys.exit(1)
         return
     if args.action == "test":
         import unittest

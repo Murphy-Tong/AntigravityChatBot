@@ -56,6 +56,7 @@ bot_gateway/
 - `logs`（或 `logs -f`）：查看最近日志 / 实时跟踪日志
 - `setup`（或 `--setup`）：重新运行配置引导向导
 - `login [平台]`（如 `login weixin`、`login telegram`）：登录或配置指定平台的凭据
+- `autostart [enable|disable|status]`：开启/关闭/查看开机自启（支持 macOS LaunchAgent / Linux systemd / Windows Startup）
 
 ### 内置聊天命令
 - `/new`（或 `/reset`）：新建对话，清空当前上下文（保留已选模型与权限）
