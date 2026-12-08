@@ -281,13 +281,13 @@ class BotGateway:
         self, channel: BaseChannel, msg: IncomingMessage, _arg: str
     ) -> None:
         info = self._agent_manager.get_session_status(msg.platform, msg.chat_id)
-        mode = "读写/命令执行 (rw)" if info["capabilities"] else "只读安全 (ro)"
+        mode = self._format_mode_label(info.get("permission_mode", "ro"))
         help_text = (
             "Antigravity Bot 可用命令：\n"
             "/new (或 /reset) - 新建对话，清空当前上下文\n"
             "/stop (或 /cancel) - 中断当前正在执行的任务\n"
             "/model [模型名] - 查看或切换模型（如 /model gemini-4-hydrogen）\n"
-            "/mode [ro|rw] - 查看或切换权限模式（只读 / 读写命令执行）\n"
+            "/mode [ro|rw|turbo] - 查看或切换权限模式（只读 / 读写 / 全自动）\n"
             "/ws [路径] - 查看或切换工作区目录\n"
             "/status - 查看当前会话状态\n"
             "/id - 查看你的 user_id 和 chat_id\n"
@@ -375,11 +375,19 @@ class BotGateway:
             f"已将当前会话模型切换为：{display_name}（已重置上下文，下一条消息生效）。",
         )
 
+    @staticmethod
+    def _format_mode_label(permission_mode: str) -> str:
+        return {
+            "ro": "只读安全 (ro)",
+            "rw": "读写与命令执行 (rw)",
+            "turbo": "Turbo 全自动免确认 (turbo)",
+        }.get(permission_mode, "只读安全 (ro)")
+
     async def _cmd_mode(
         self, channel: BaseChannel, msg: IncomingMessage, arg: str
     ) -> None:
         info = self._agent_manager.get_session_status(msg.platform, msg.chat_id)
-        current_mode = "读写/命令执行 (rw)" if info["capabilities"] else "只读安全 (ro)"
+        current_mode = self._format_mode_label(info.get("permission_mode", "ro"))
 
         if not arg:
             await self._retry_send(
@@ -390,33 +398,34 @@ class BotGateway:
                 [
                     ("只读安全 (ro)", "/mode ro"),
                     ("读写与命令执行 (rw)", "/mode rw"),
+                    ("Turbo 全自动 (turbo)", "/mode turbo"),
                 ],
             )
             return
 
         target = arg.lower()
-        if target not in {"ro", "rw"}:
+        if target not in {"ro", "rw", "turbo"}:
             await self._retry_send(
                 channel,
                 channel.send_text,
                 msg.chat_id,
-                "无效参数，请使用 `/mode ro` 或 `/mode rw`。",
+                "无效参数，请使用 `/mode ro`、`/mode rw` 或 `/mode turbo`。",
             )
             return
 
-        want_rw = target == "rw"
+        want_rw = target in {"rw", "turbo"}
         if want_rw and not info["capabilities"] and not self._agent_manager.allow_mode_switch:
             await self._retry_send(
                 channel,
                 channel.send_text,
                 msg.chat_id,
-                "当前服务端禁止通过聊天提权到 rw 模式。\n"
+                "当前服务端禁止通过聊天提权到 rw/turbo 模式。\n"
                 "如需开启，请在服务端 .env 中设置 AGENT_ALLOW_MODE_SWITCH=true。",
             )
             return
 
-        await self._agent_manager.set_capabilities(msg.platform, msg.chat_id, want_rw)
-        new_mode = "读写/命令执行 (rw)" if want_rw else "只读安全 (ro)"
+        await self._agent_manager.set_permission_mode(msg.platform, msg.chat_id, target)
+        new_mode = self._format_mode_label(target)
         await self._retry_send(
             channel,
             channel.send_text,
@@ -481,7 +490,7 @@ class BotGateway:
         self, channel: BaseChannel, msg: IncomingMessage, _arg: str
     ) -> None:
         info = self._agent_manager.get_session_status(msg.platform, msg.chat_id)
-        mode = "读写/命令执行 (rw)" if info["capabilities"] else "只读安全 (ro)"
+        mode = self._format_mode_label(info.get("permission_mode", "ro"))
         active = "运行中" if info["active"] else "待唤醒（下一条消息启动）"
         ws_display = ", ".join(info["workspaces"]) if info["workspaces"] else "默认"
         conv_id = info.get("conversation_id")

@@ -51,6 +51,7 @@ class GatewayConfig:
     system_instructions: str
     default_model: str | None
     default_workspaces: list[str]
+    permission_mode: str
     enable_capabilities: bool
     allow_mode_switch: bool
     session_ttl_seconds: int
@@ -85,6 +86,14 @@ class GatewayConfig:
             os.getenv("AGENT_APP_DATA_DIR", str(data_dir / "antigravity"))
         ).expanduser().resolve()
 
+        enable_cap = _env_bool("AGENT_ENABLE_CAPABILITIES", default=False)
+        raw_perm = os.getenv("AGENT_PERMISSION_MODE", "").strip().lower()
+        if raw_perm in {"ro", "rw", "turbo"}:
+            permission_mode = raw_perm
+            enable_cap = permission_mode in {"rw", "turbo"}
+        else:
+            permission_mode = "rw" if enable_cap else "ro"
+
         return cls(
             data_dir=data_dir,
             backend=os.getenv("AGENT_BACKEND", "cli").strip().lower() or "cli",
@@ -102,7 +111,8 @@ class GatewayConfig:
                 str(Path(p).expanduser().resolve())
                 for p in (_env_list("AGENT_WORKSPACES") or [os.getcwd()])
             ],
-            enable_capabilities=_env_bool("AGENT_ENABLE_CAPABILITIES", default=False),
+            permission_mode=permission_mode,
+            enable_capabilities=enable_cap,
             allow_mode_switch=_env_bool("AGENT_ALLOW_MODE_SWITCH", default=False),
             session_ttl_seconds=int(os.getenv("AGENT_SESSION_TTL", "3600")),
             chat_timeout_seconds=int(os.getenv("AGENT_CHAT_TIMEOUT", "300")),

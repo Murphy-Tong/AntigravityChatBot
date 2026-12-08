@@ -58,6 +58,7 @@ print(json.dumps({{"event": "result", "result": {{"conversation_id": conv_id, "r
                 agy_bin=str(fake_agy),
                 default_model="gemini-4-hydrogen",
                 default_workspaces=[str(missing_ws)],
+                permission_mode="turbo",
                 state_file=state_file,
             )
             r1 = await mgr.chat("weixin", "u1", "hello")
@@ -78,6 +79,7 @@ print(json.dumps({{"event": "result", "result": {{"conversation_id": conv_id, "r
             self.assertEqual(r3, "cli:FAIL_RESUME")
 
             records = [json.loads(line) for line in calls_log.read_text().splitlines()]
+            self.assertIn("--dangerously-skip-permissions", records[0]["args"])
             self.assertIn("Gemini 4 Hydrogen (Medium)", records[0]["args"])
             self.assertEqual(Path(records[0]["cwd"]).resolve(), missing_ws.resolve())
             self.assertNotIn("-r", records[0]["args"])

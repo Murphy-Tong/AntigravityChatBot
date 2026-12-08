@@ -47,6 +47,7 @@ def _write_env_file(env_path: Path, values: dict[str, str]) -> None:
         f"AGENT_SYSTEM_INSTRUCTIONS={values['AGENT_SYSTEM_INSTRUCTIONS']}",
         f"AGENT_MODEL={values['AGENT_MODEL']}",
         f"AGENT_WORKSPACES={values['AGENT_WORKSPACES']}",
+        f"AGENT_PERMISSION_MODE={values['AGENT_PERMISSION_MODE']}",
         f"AGENT_ENABLE_CAPABILITIES={values['AGENT_ENABLE_CAPABILITIES']}",
         f"AGENT_ALLOW_MODE_SWITCH={values['AGENT_ALLOW_MODE_SWITCH']}",
         f"AGENT_SESSION_TTL={values['AGENT_SESSION_TTL']}",
@@ -148,9 +149,12 @@ async def run_setup_wizard(env_path: Path, data_dir: Path = Path("bot_gateway/da
     workspaces = _prompt_text("   工作区路径", default=str(Path.cwd()))
 
     print("\n6. 选择默认权限模式：")
-    print("   1) 只读安全模式 (推荐，仅问答/读代码)")
-    print("   2) 读写与命令执行模式 (允许 edit_file / run_command)")
-    rw_enabled = _prompt_text("   请选择 [1/2]", default="1") == "2"
+    print("   1) 只读安全模式 (ro，仅问答/读代码)")
+    print("   2) 读写与命令执行模式 (rw，自动编辑)")
+    print("   3) Turbo 全自动模式 (turbo，免确认放行所有工具与命令，推荐个人远程使用)")
+    mode_choice = _prompt_text("   请选择 [1/2/3]", default="3")
+    perm_mode = {"1": "ro", "2": "rw", "3": "turbo"}.get(mode_choice, "turbo")
+    rw_enabled = perm_mode in {"rw", "turbo"}
 
     allow_all = False
     if enable_telegram and not tg_allowed:
@@ -166,6 +170,7 @@ async def run_setup_wizard(env_path: Path, data_dir: Path = Path("bot_gateway/da
             "AGENT_SYSTEM_INSTRUCTIONS": "You are an intelligent assistant powered by Antigravity. Reply concisely and clearly.",
             "AGENT_MODEL": selected_model,
             "AGENT_WORKSPACES": workspaces,
+            "AGENT_PERMISSION_MODE": perm_mode,
             "AGENT_ENABLE_CAPABILITIES": str(rw_enabled).lower(),
             "AGENT_ALLOW_MODE_SWITCH": "false",
             "AGENT_SESSION_TTL": "3600",

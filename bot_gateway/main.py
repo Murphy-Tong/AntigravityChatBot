@@ -149,6 +149,7 @@ async def _run_gateway(cfg: GatewayConfig) -> None:
         default_model=cfg.default_model,
         default_workspaces=cfg.default_workspaces,
         enable_capabilities=cfg.enable_capabilities,
+        permission_mode=cfg.permission_mode,
         allow_mode_switch=cfg.allow_mode_switch,
         session_ttl_seconds=cfg.session_ttl_seconds,
         chat_timeout_seconds=cfg.chat_timeout_seconds,

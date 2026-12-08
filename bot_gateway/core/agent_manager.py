@@ -42,6 +42,7 @@ class SessionPreferences:
     model: str | None = None
     workspaces: list[str] = field(default_factory=list)
     enable_capabilities: bool = False
+    permission_mode: str = "ro"
     conversation_id: str | None = None
 
 
@@ -74,6 +75,7 @@ class AgentSessionManager:
         default_model: str | None = None,
         default_workspaces: list[str] | None = None,
         enable_capabilities: bool = False,
+        permission_mode: str | None = None,
         allow_mode_switch: bool = False,
         session_ttl_seconds: int = 3600,
         chat_timeout_seconds: int = 300,
@@ -86,7 +88,12 @@ class AgentSessionManager:
         self._agy_bin = agy_bin
         self._default_model = default_model
         self._default_workspaces = list(default_workspaces or [])
-        self._default_capabilities = enable_capabilities
+        if permission_mode in {"ro", "rw", "turbo"}:
+            self._default_permission_mode = permission_mode
+            self._default_capabilities = permission_mode in {"rw", "turbo"}
+        else:
+            self._default_capabilities = enable_capabilities
+            self._default_permission_mode = "rw" if enable_capabilities else "ro"
         self._allow_mode_switch = allow_mode_switch
         self._session_ttl_seconds = session_ttl_seconds
         self._chat_timeout_seconds = chat_timeout_seconds
@@ -142,12 +149,15 @@ class AgentSessionManager:
             if key is None or not isinstance(item, dict):
                 continue
             saved_ws = list(item.get("workspaces") or self._default_workspaces)
+            rw_flag = bool(item.get("enable_capabilities", self._default_capabilities))
+            pm = item.get("permission_mode")
+            if pm not in {"ro", "rw", "turbo"}:
+                pm = self._default_permission_mode if rw_flag == self._default_capabilities else ("rw" if rw_flag else "ro")
             self._prefs[key] = SessionPreferences(
                 model=item.get("model"),
                 workspaces=saved_ws,
-                enable_capabilities=bool(
-                    item.get("enable_capabilities", self._default_capabilities)
-                ),
+                enable_capabilities=pm in {"rw", "turbo"},
+                permission_mode=pm,
                 conversation_id=item.get("conversation_id"),
             )
         logger.info("Loaded %d persisted chat session(s) from %s", len(self._prefs), self._state_file)
@@ -174,6 +184,7 @@ class AgentSessionManager:
                 model=self._default_model,
                 workspaces=list(self._default_workspaces),
                 enable_capabilities=self._default_capabilities,
+                permission_mode=self._default_permission_mode,
             )
             self._prefs[key] = prefs
         return prefs
@@ -484,6 +495,12 @@ class AgentSessionManager:
 
         output_fmt = "stream-json" if on_progress is not None else "json"
         cmd = [agy_path, "--output-format", output_fmt]
+        if prefs.permission_mode == "turbo":
+            cmd.append("--dangerously-skip-permissions")
+        elif prefs.permission_mode == "rw":
+            cmd.extend(["--mode", "auto"])
+        else:
+            cmd.extend(["--mode", "plan"])
         if prefs.conversation_id:
             cmd.extend(["-r", prefs.conversation_id])
         cli_model = (
@@ -681,12 +698,23 @@ class AgentSessionManager:
         self, platform: str, chat_id: str, enable_capabilities: bool
     ) -> None:
         """Update read-only / read-write mode for a chat session and reset active Agent."""
+        await self.set_permission_mode(
+            platform, chat_id, "rw" if enable_capabilities else "ro"
+        )
+
+    async def set_permission_mode(
+        self, platform: str, chat_id: str, permission_mode: str
+    ) -> None:
+        """Update permission mode (ro / rw / turbo) for a chat session and reset Agent."""
+        if permission_mode not in {"ro", "rw", "turbo"}:
+            raise ValueError(f"Invalid permission_mode: {permission_mode}")
         key: SessionKey = (platform, chat_id)
         lock = self._get_lock(key)
 
         async with lock:
             prefs = self._get_prefs(key)
-            prefs.enable_capabilities = enable_capabilities
+            prefs.permission_mode = permission_mode
+            prefs.enable_capabilities = permission_mode in {"rw", "turbo"}
             prefs.conversation_id = None
             self._save_state()
 
@@ -723,6 +751,7 @@ class AgentSessionManager:
             "model": prefs.model or "默认",
             "workspaces": prefs.workspaces,
             "capabilities": prefs.enable_capabilities,
+            "permission_mode": prefs.permission_mode,
             "conversation_id": prefs.conversation_id,
             "persistence_enabled": self._backend == "cli" or self._save_dir is not None,
             "total_active_sessions": len(self._sessions),

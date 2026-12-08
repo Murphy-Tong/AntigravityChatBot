@@ -98,7 +98,7 @@ def show_config(cfg: GatewayConfig, env_file: Path) -> None:
     print(f"GEMINI_API_KEY: {_mask_secret(cfg.gemini_api_key or os.getenv('GEMINI_API_KEY', ''))}")
     print(f"默认模型: {cfg.default_model or '(默认)'}")
     print(f"默认工作区: {', '.join(cfg.default_workspaces)}")
-    print(f"权限模式: {'读写/命令执行 (rw)' if cfg.enable_capabilities else '只读安全 (ro)'}")
+    print(f"权限模式: {cfg.permission_mode}")
     print(f"允许聊天提权: {cfg.allow_mode_switch}")
     print(f"单轮超时: {cfg.chat_timeout_seconds}s | 空闲回收: {cfg.session_ttl_seconds}s")
     print(f"微信通道: {'启用' if cfg.enable_weixin else '禁用'} | 白名单: {sorted(cfg.allowed_users.get('weixin', set()))}")

@@ -76,6 +76,7 @@ class TestGateway(unittest.IsolatedAsyncioTestCase):
                 "/model default",
                 "/mode ro",
                 "/mode rw",
+                "/mode turbo",
                 "/mode invalid",
                 "/ws",
                 f"/ws {new_ws}",
