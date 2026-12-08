@@ -31,8 +31,14 @@ if [ ! -f "$MARKER_FILE" ] || [ "$REQ_FILE" -nt "$MARKER_FILE" ]; then
 fi
 
 if [ -f "webui/package.json" ] && [ ! -f "webui/dist/index.html" ] && command -v npm >/dev/null 2>&1; then
-  echo "正在构建 Vue 3 WebUI 前端..."
-  (cd webui && npm install --silent && npm run build)
+  echo "WebUI 前端尚未构建，正在后台执行 npm install && npm run build（日志：webui/build.log），网关启动不受影响..."
+  (
+    cd webui
+    if [ ! -d node_modules ]; then
+      npm install --silent
+    fi
+    npm run build
+  ) >"$ROOT_DIR/webui/build.log" 2>&1 &
 fi
 
 if [ "${1:-}" = "--restart" ]; then

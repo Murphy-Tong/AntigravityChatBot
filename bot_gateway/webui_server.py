@@ -1,5 +1,6 @@
 import asyncio
 import contextlib
+import html as html_lib
 import json
 import logging
 import mimetypes
@@ -11,7 +12,7 @@ from typing import Any
 from starlette.applications import Starlette
 from starlette.middleware.cors import CORSMiddleware
 from starlette.requests import Request
-from starlette.responses import FileResponse, JSONResponse, Response
+from starlette.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 from sse_starlette.sse import EventSourceResponse
@@ -29,6 +30,69 @@ from .core.types import Attachment, AttachmentKind
 logger = logging.getLogger(__name__)
 
 _IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp"}
+
+_BUILDING_PAGE = """<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="refresh" content="3">
+<title>WebUI 正在构建</title>
+<style>
+ body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;
+      background:#101014;color:#e5e5ea;
+      font:14px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+ .card{max-width:640px;padding:28px 32px;border:1px solid #2a2a33;border-radius:14px;background:#17171c}
+ h1{margin:0 0 8px;font-size:16px;font-weight:600}
+ pre{margin:16px 0 0;padding:12px;max-height:240px;overflow:auto;border-radius:8px;
+     background:#0c0c10;color:#9aa0a6;font-size:12px;white-space:pre-wrap}
+</style>
+</head>
+<body>
+<div class="card">
+<h1>WebUI 正在后台构建…</h1>
+<div>前端产物 webui/dist 尚未生成，npm install &amp;&amp; npm run build 正在后台执行，完成后本页会自动刷新。</div>
+<pre>__BUILD_LOG__</pre>
+</div>
+</body>
+</html>
+"""
+
+
+class LazyStaticFiles:
+    """Serve the SPA lazily so a background npm build can finish after startup."""
+
+    def __init__(self, dist_dir: Path, build_log: Path) -> None:
+        self._dist_dir = dist_dir
+        self._build_log = build_log
+        self._static: StaticFiles | None = None
+
+    def _resolve(self) -> StaticFiles | None:
+        if self._static is None and (self._dist_dir / "index.html").is_file():
+            self._static = StaticFiles(directory=str(self._dist_dir), html=True)
+        return self._static
+
+    def _building_page(self) -> str:
+        tail = ""
+        if self._build_log.is_file():
+            with contextlib.suppress(Exception):
+                lines = self._build_log.read_text(
+                    encoding="utf-8", errors="replace"
+                ).splitlines()
+                tail = "\n".join(lines[-12:])
+        return _BUILDING_PAGE.replace(
+            "__BUILD_LOG__", html_lib.escape(tail) or "等待 npm 输出…"
+        )
+
+    async def __call__(self, scope: Any, receive: Any, send: Any) -> None:
+        static = self._resolve()
+        if static is not None:
+            await static(scope, receive, send)
+            return
+        response = HTMLResponse(
+            self._building_page(), status_code=503, headers={"Retry-After": "3"}
+        )
+        await response(scope, receive, send)
 
 
 def _update_env_keys(env_path: Path, updates: dict[str, str]) -> None:
@@ -467,8 +531,8 @@ def create_webui_app(
     ]
 
     static_root = dist_dir or (Path(__file__).resolve().parent.parent / "webui" / "dist")
-    if static_root.is_dir():
-        routes.append(Mount("/", app=StaticFiles(directory=str(static_root), html=True), name="spa"))
+    build_log = static_root.parent / "build.log"
+    routes.append(Mount("/", app=LazyStaticFiles(static_root, build_log), name="spa"))
 
     app = Starlette(routes=routes)
     app.add_middleware(

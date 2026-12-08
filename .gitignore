@@ -16,3 +16,4 @@ bot_gateway/data/
 # Vue 3 WebUI
 webui/node_modules/
 webui/dist/
+webui/build.log

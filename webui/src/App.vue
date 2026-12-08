@@ -595,25 +595,8 @@ onBeforeUnmount(() => {
         </button>
       </nav>
 
-      <!-- Theme Switcher & Avatar Entry -->
+      <!-- Minimal Footer -->
       <div class="sidebar-footer">
-        <div class="theme-picker-label">主题风格</div>
-        <div class="theme-swatches">
-          <button
-            v-for="t in THEMES"
-            :key="t.id"
-            class="theme-swatch-btn"
-            :class="{ active: profile.theme === t.id }"
-            :title="t.label"
-            @click="selectTheme(t.id)"
-          >
-            <span class="swatch-split" :style="{ background: `linear-gradient(135deg, ${t.swatch[0]} 50%, ${t.swatch[1]} 50%)` }"></span>
-          </button>
-        </div>
-
-        <button class="ghost-btn full-width" @click="showAppearanceModal = true">
-          外观与头像配置
-        </button>
         <div class="status-meta">
           <span class="dot-live"></span>
           <span>{{ overview.backend.toUpperCase() }} · {{ overview.channels.join(" / ") || "web" }}</span>
@@ -625,7 +608,7 @@ onBeforeUnmount(() => {
     <main class="main">
       <!-- Mobile Header -->
       <header class="mobile-header">
-        <div class="mobile-brand" @click="showAppearanceModal = true">
+        <div class="mobile-brand">
           <div class="mobile-avatar">
             <img
               v-if="isImageAvatar(profile.assistant_avatar)"
@@ -636,16 +619,10 @@ onBeforeUnmount(() => {
           </div>
           <div>
             <div class="mobile-title">{{ profile.assistant_name }}</div>
-            <div class="mobile-sub">{{ currentThemeLabel }}</div>
+            <div class="mobile-sub">{{ currentSessionInfo?.model || overview.default_model || "默认模型" }}</div>
           </div>
         </div>
         <div class="mobile-actions">
-          <button class="icon-chip" title="外观与主题" @click="showAppearanceModal = true">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <circle cx="12" cy="12" r="4" />
-              <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41" />
-            </svg>
-          </button>
           <button
             v-if="activeTab === 'chat'"
             class="icon-chip"
@@ -678,18 +655,6 @@ onBeforeUnmount(() => {
             <span class="pill-tag">{{ currentSessionInfo?.permission_mode || overview.permission_mode }}</span>
           </div>
           <div class="chat-header-right">
-            <div class="header-themes">
-              <button
-                v-for="t in THEMES"
-                :key="t.id"
-                class="header-theme-pill"
-                :class="{ active: profile.theme === t.id }"
-                @click="selectTheme(t.id)"
-              >
-                {{ t.label }}
-              </button>
-            </div>
-            <button class="ghost-btn" @click="showAppearanceModal = true">头像</button>
             <button class="ghost-btn" @click="resetCurrentWebChat">新对话</button>
           </div>
         </header>
@@ -706,7 +671,7 @@ onBeforeUnmount(() => {
                 <span v-else>{{ profile.assistant_name.slice(0, 1) }}</span>
               </div>
               <h2>{{ profile.assistant_name }}</h2>
-              <p>支持图片、文件、Markdown 与多风格主题实时切换。</p>
+              <p>发送消息、粘贴截图或拖入文件，随时开始对话。</p>
               <div class="quick-prompts">
                 <button
                   v-for="p in QUICK_PROMPTS"
@@ -930,16 +895,114 @@ onBeforeUnmount(() => {
 
       <!-- TAB 3: Soul & Config -->
       <section v-show="activeTab === 'config'" class="panel-scroll">
-        <div class="panel-inner">
+        <div class="panel-inner config-stack">
           <div class="panel-header">
             <div>
-              <h2>Soul 人设与全局设置</h2>
-              <p>修改后立即生效并自动写入 .env，同时支持切换主题和配置头像</p>
+              <h2>Soul 与个性化设置</h2>
+              <p>所有配置自动同步至服务端，电脑与局域网手机端共享生效</p>
             </div>
-            <button class="ghost-btn" @click="showAppearanceModal = true">外观与头像</button>
           </div>
 
+          <!-- Appearance & Avatar Card -->
           <div class="card stack-form">
+            <div class="card-section-title">界面主题与头像</div>
+
+            <div class="field">
+              <span>界面主题风格</span>
+              <div class="theme-card-grid">
+                <button
+                  v-for="t in THEMES"
+                  :key="t.id"
+                  class="theme-card-option"
+                  :class="{ active: profile.theme === t.id }"
+                  @click="selectTheme(t.id)"
+                >
+                  <span
+                    class="theme-card-dot"
+                    :style="{ background: `linear-gradient(135deg, ${t.swatch[0]} 50%, ${t.swatch[1]} 50%)` }"
+                  ></span>
+                  <span>{{ t.label }}</span>
+                </button>
+              </div>
+            </div>
+
+            <div class="form-grid">
+              <div class="field">
+                <span>助手昵称与头像</span>
+                <div class="avatar-config-row">
+                  <input
+                    v-model="profile.assistant_name"
+                    type="text"
+                    placeholder="助手名称（如：小橘猫）"
+                    class="flex-1"
+                  />
+                  <input
+                    ref="assistantAvatarInputRef"
+                    type="file"
+                    accept="image/*"
+                    class="hidden-input"
+                    @change="uploadAvatarFor('assistant_avatar', $event)"
+                  />
+                  <button class="ghost-btn" @click="assistantAvatarInputRef?.click()">上传</button>
+                </div>
+                <input
+                  v-model="profile.assistant_avatar"
+                  type="text"
+                  placeholder="图片 URL 或 preset:cat-orange"
+                />
+                <div class="preset-row">
+                  <button
+                    v-for="p in AVATAR_PRESETS"
+                    :key="`a-${p.id}`"
+                    class="preset-chip"
+                    :class="{ active: profile.assistant_avatar === p.id }"
+                    @click="profile.assistant_avatar = p.id"
+                  >
+                    {{ p.label }}
+                  </button>
+                </div>
+              </div>
+
+              <div class="field">
+                <span>我的昵称与头像</span>
+                <div class="avatar-config-row">
+                  <input v-model="profile.user_name" type="text" placeholder="我的名称" class="flex-1" />
+                  <input
+                    ref="userAvatarInputRef"
+                    type="file"
+                    accept="image/*"
+                    class="hidden-input"
+                    @change="uploadAvatarFor('user_avatar', $event)"
+                  />
+                  <button class="ghost-btn" @click="userAvatarInputRef?.click()">上传</button>
+                </div>
+                <input
+                  v-model="profile.user_avatar"
+                  type="text"
+                  placeholder="图片 URL 或 preset:user-minimal"
+                />
+                <div class="preset-row">
+                  <button
+                    v-for="p in AVATAR_PRESETS"
+                    :key="`u-${p.id}`"
+                    class="preset-chip"
+                    :class="{ active: profile.user_avatar === p.id }"
+                    @click="profile.user_avatar = p.id"
+                  >
+                    {{ p.label }}
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <div class="form-actions">
+              <button class="primary-btn" @click="saveProfile(true)">保存外观与头像</button>
+            </div>
+          </div>
+
+          <!-- Soul & Model Card -->
+          <div class="card stack-form">
+            <div class="card-section-title">Soul 人设与默认参数</div>
             <label class="field">
               <span>System Instructions (Soul 人设)</span>
               <textarea v-model="globalForm.system_instructions" rows="7"></textarea>
@@ -971,7 +1034,7 @@ onBeforeUnmount(() => {
 
             <div class="form-actions">
               <button class="primary-btn" :disabled="configSaving" @click="saveGlobalConfig">
-                {{ configSaving ? "保存中..." : "保存并应用设置" }}
+                {{ configSaving ? "保存中..." : "保存并应用人设" }}
               </button>
             </div>
           </div>
@@ -1023,114 +1086,6 @@ onBeforeUnmount(() => {
         </button>
       </nav>
     </main>
-
-    <!-- Appearance & Avatar Modal -->
-    <div v-if="showAppearanceModal" class="modal-backdrop" @click.self="showAppearanceModal = false">
-      <div class="modal-card modal-wide">
-        <div class="modal-head">
-          <h3>主题风格与头像配置</h3>
-          <button class="ghost-btn" @click="showAppearanceModal = false">关闭</button>
-        </div>
-
-        <div class="modal-section">
-          <div class="section-label">选择界面主题</div>
-          <div class="theme-card-grid">
-            <button
-              v-for="t in THEMES"
-              :key="t.id"
-              class="theme-card-option"
-              :class="{ active: profile.theme === t.id }"
-              @click="selectTheme(t.id)"
-            >
-              <span
-                class="theme-card-dot"
-                :style="{ background: `linear-gradient(135deg, ${t.swatch[0]} 50%, ${t.swatch[1]} 50%)` }"
-              ></span>
-              <span>{{ t.label }}</span>
-            </button>
-          </div>
-        </div>
-
-        <div class="modal-section">
-          <div class="section-label">助手昵称与头像</div>
-          <div class="avatar-config-row">
-            <input
-              v-model="profile.assistant_name"
-              type="text"
-              placeholder="助手名称（如：小橘猫）"
-              class="flex-1"
-            />
-            <input
-              ref="assistantAvatarInputRef"
-              type="file"
-              accept="image/*"
-              class="hidden-input"
-              @change="uploadAvatarFor('assistant_avatar', $event)"
-            />
-            <button class="ghost-btn" @click="assistantAvatarInputRef?.click()">上传图片</button>
-          </div>
-          <input
-            v-model="profile.assistant_avatar"
-            type="text"
-            placeholder="或填写图片 URL / preset:cat-orange"
-          />
-          <div class="preset-row">
-            <button
-              v-for="p in AVATAR_PRESETS"
-              :key="`a-${p.id}`"
-              class="preset-chip"
-              :class="{ active: profile.assistant_avatar === p.id }"
-              @click="profile.assistant_avatar = p.id"
-            >
-              {{ p.label }}
-            </button>
-          </div>
-        </div>
-
-        <div class="modal-section">
-          <div class="section-label">我的昵称与头像</div>
-          <div class="avatar-config-row">
-            <input v-model="profile.user_name" type="text" placeholder="我的名称" class="flex-1" />
-            <input
-              ref="userAvatarInputRef"
-              type="file"
-              accept="image/*"
-              class="hidden-input"
-              @change="uploadAvatarFor('user_avatar', $event)"
-            />
-            <button class="ghost-btn" @click="userAvatarInputRef?.click()">上传图片</button>
-          </div>
-          <input
-            v-model="profile.user_avatar"
-            type="text"
-            placeholder="或填写图片 URL / preset:user-minimal"
-          />
-          <div class="preset-row">
-            <button
-              v-for="p in AVATAR_PRESETS"
-              :key="`u-${p.id}`"
-              class="preset-chip"
-              :class="{ active: profile.user_avatar === p.id }"
-              @click="profile.user_avatar = p.id"
-            >
-              {{ p.label }}
-            </button>
-          </div>
-        </div>
-
-        <div class="form-actions">
-          <button
-            class="primary-btn"
-            @click="
-              saveProfile(true);
-              showAppearanceModal = false;
-            "
-          >
-            保存配置（局域网设备同步）
-          </button>
-        </div>
-      </div>
-    </div>
 
     <!-- Token Modal -->
     <div v-if="showAuthModal" class="modal-backdrop">
@@ -1798,6 +1753,21 @@ onBeforeUnmount(() => {
   border-radius: var(--radius-card);
   padding: 16px;
   box-shadow: var(--shadow-card);
+}
+
+.config-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.card-section-title {
+  font-family: var(--font-display);
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--text-primary);
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--border-subtle);
 }
 
 .stack-form {

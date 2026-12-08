@@ -103,6 +103,48 @@ class TestWebUI(unittest.TestCase):
             self.assertEqual(r_spa.status_code, 200)
             self.assertIn("OK", r_spa.text)
 
+    def test_spa_served_after_late_build(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            env_file = tmp_path / ".env"
+            env_file.write_text(
+                "AGENT_BACKEND=cli\n"
+                f"BOT_DATA_DIR={tmp_path}\n",
+                encoding="utf-8",
+            )
+            cfg = GatewayConfig.from_env(env_file, override=True)
+            mgr = AgentSessionManager(
+                backend=cfg.backend,
+                permission_mode=cfg.permission_mode,
+                state_file=cfg.session_state_file,
+            )
+
+            # dist 尚不存在：后台构建期间的占位页
+            dist_dir = tmp_path / "webui" / "dist"
+            build_log = dist_dir.parent / "build.log"
+            build_log.parent.mkdir(parents=True)
+            build_log.write_text("vite v6.1.0 building for production...\n", encoding="utf-8")
+
+            app = create_webui_app(
+                cfg=cfg,
+                agent_manager=mgr,
+                env_file=env_file,
+                dist_dir=dist_dir,
+            )
+            client = TestClient(app)
+
+            r_pending = client.get("/")
+            self.assertEqual(r_pending.status_code, 503)
+            self.assertIn("正在后台构建", r_pending.text)
+            self.assertIn("vite v6.1.0", r_pending.text)
+
+            # 后台构建完成后无需重启即可服务
+            dist_dir.mkdir(parents=True)
+            (dist_dir / "index.html").write_text("<html><body>LATE</body></html>", encoding="utf-8")
+            r_ready = client.get("/")
+            self.assertEqual(r_ready.status_code, 200)
+            self.assertIn("LATE", r_ready.text)
+
 
 if __name__ == "__main__":
     unittest.main()
