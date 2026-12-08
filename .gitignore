@@ -12,3 +12,7 @@ bot_gateway/data/
 
 # macOS
 .DS_Store
+
+# Vue 3 WebUI
+webui/node_modules/
+webui/dist/

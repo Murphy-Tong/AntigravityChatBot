@@ -30,6 +30,11 @@ if [ ! -f "$MARKER_FILE" ] || [ "$REQ_FILE" -nt "$MARKER_FILE" ]; then
   touch "$MARKER_FILE"
 fi
 
+if [ -f "webui/package.json" ] && [ ! -f "webui/dist/index.html" ] && command -v npm >/dev/null 2>&1; then
+  echo "正在构建 Vue 3 WebUI 前端..."
+  (cd webui && npm install --silent && npm run build)
+fi
+
 if [ "${1:-}" = "--restart" ]; then
   shift
   "$VENV_DIR/bin/python" -m bot_gateway.main stop || true

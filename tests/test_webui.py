@@ -1,0 +1,93 @@
+import tempfile
+import unittest
+from pathlib import Path
+
+from starlette.testclient import TestClient
+
+from bot_gateway.config import GatewayConfig
+from bot_gateway.core.agent_manager import AgentSessionManager
+from bot_gateway.webui_server import create_webui_app
+
+
+class TestWebUI(unittest.TestCase):
+    def test_webui_api_endpoints_and_token_auth(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            env_file = tmp_path / ".env"
+            env_file.write_text(
+                "AGENT_BACKEND=cli\n"
+                "AGENT_PERMISSION_MODE=turbo\n"
+                "WEBUI_TOKEN=secret123\n"
+                f"BOT_DATA_DIR={tmp_path}\n",
+                encoding="utf-8",
+            )
+            cfg = GatewayConfig.from_env(env_file, override=True)
+            mgr = AgentSessionManager(
+                backend=cfg.backend,
+                permission_mode=cfg.permission_mode,
+                state_file=cfg.session_state_file,
+            )
+
+            # Create a dummy dist dir with index.html
+            dist_dir = tmp_path / "dist"
+            dist_dir.mkdir()
+            (dist_dir / "index.html").write_text("<html><body>OK</body></html>", encoding="utf-8")
+
+            # Create a dummy log file
+            (tmp_path / "gateway.log").write_text("line1\nline2\n", encoding="utf-8")
+
+            app = create_webui_app(
+                cfg=cfg,
+                agent_manager=mgr,
+                env_file=env_file,
+                dist_dir=dist_dir,
+                registered_channels=["weixin"],
+            )
+            client = TestClient(app)
+
+            # Unauthorized without token
+            r_unauth = client.get("/api/overview")
+            self.assertEqual(r_unauth.status_code, 401)
+
+            headers = {"Authorization": "Bearer secret123"}
+            r_ok = client.get("/api/overview", headers=headers)
+            self.assertEqual(r_ok.status_code, 200)
+            self.assertEqual(r_ok.json()["permission_mode"], "turbo")
+            self.assertEqual(r_ok.json()["channels"], ["weixin"])
+
+            # Update session config
+            r_sess = client.post(
+                "/api/sessions/web/webui/config",
+                headers=headers,
+                json={"permission_mode": "rw", "soul": "test soul"},
+            )
+            self.assertEqual(r_sess.status_code, 200)
+            self.assertEqual(r_sess.json()["status"]["permission_mode"], "rw")
+
+            # List sessions
+            r_list = client.get("/api/sessions", headers=headers)
+            self.assertEqual(r_list.status_code, 200)
+            self.assertEqual(len(r_list.json()["sessions"]), 1)
+
+            # Update global config & verify .env updated
+            r_cfg = client.post(
+                "/api/config",
+                headers=headers,
+                json={"system_instructions": "new global soul", "permission_mode": "ro"},
+            )
+            self.assertEqual(r_cfg.status_code, 200)
+            self.assertIn("AGENT_SYSTEM_INSTRUCTIONS=new global soul", env_file.read_text(encoding="utf-8"))
+
+            # Logs endpoint
+            r_logs = client.get("/api/logs?lines=10", headers=headers)
+            self.assertEqual(r_logs.status_code, 200)
+            self.assertEqual(r_logs.json()["lines"], ["line1", "line2"])
+
+            # Static SPA served
+            r_spa = client.get("/")
+            self.assertEqual(r_spa.status_code, 200)
+            self.assertIn("OK", r_spa.text)
+
+
+if __name__ == "__main__":
+    unittest.main()

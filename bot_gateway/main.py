@@ -21,6 +21,7 @@ from .core.agent_manager import AgentSessionManager
 from .core.gateway import BotGateway
 from .daemon import show_logs, show_status, start_daemon, stop_daemon
 from .path_install import install_to_path, path_status, uninstall_from_path
+from .webui_server import serve_webui
 from .wizard import run_setup_wizard
 
 logger = logging.getLogger("bot_gateway")
@@ -141,7 +142,7 @@ def _build_weixin_channel(cfg: GatewayConfig) -> WeixinIlinkChannel:
     )
 
 
-async def _run_gateway(cfg: GatewayConfig) -> None:
+async def _run_gateway(cfg: GatewayConfig, args_env: Path) -> None:
     agent_manager = AgentSessionManager(
         system_instructions=cfg.system_instructions,
         backend=cfg.backend,
@@ -190,9 +191,25 @@ async def _run_gateway(cfg: GatewayConfig) -> None:
         except NotImplementedError:
             pass
 
+    tasks: list[asyncio.Task[Any]] = [asyncio.create_task(gateway.run())]
+    if cfg.enable_webui:
+        tasks.append(
+            asyncio.create_task(
+                serve_webui(
+                    cfg=cfg,
+                    agent_manager=agent_manager,
+                    env_file=args_env,
+                    registered_channels=list(gateway._channels.keys()),
+                )
+            )
+        )
+
     try:
-        await gateway.run()
+        await asyncio.gather(*tasks)
     except asyncio.CancelledError:
+        for t in tasks:
+            t.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
         logger.info("Gateway stopped.")
 
 
@@ -372,7 +389,7 @@ def main() -> None:
 
     try:
         with _single_instance_lock(cfg.data_dir / "gateway.lock"):
-            asyncio.run(_run_gateway(cfg))
+            asyncio.run(_run_gateway(cfg, args.env))
     except RuntimeError as exc:
         logger.error("%s", exc)
         sys.exit(1)
