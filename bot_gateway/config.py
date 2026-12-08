@@ -123,7 +123,7 @@ class GatewayConfig:
             allow_all=_env_bool("BOT_ALLOW_ALL", default=False),
             enable_webui=_env_bool("ENABLE_WEBUI", default=True),
             webui_host=os.getenv("WEBUI_HOST", "0.0.0.0").strip() or "0.0.0.0",
-            webui_port=int(os.getenv("WEBUI_PORT", "8787")),
+            webui_port=int(os.getenv("WEBUI_PORT", "7878")),
             webui_token=os.getenv("WEBUI_TOKEN", "").strip(),
             enable_weixin=_env_bool("ENABLE_WEIXIN", default=True),
             weixin_cred_file=Path(

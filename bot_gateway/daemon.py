@@ -98,7 +98,7 @@ def start_daemon(
         launcher = "start_bot.bat" if sys.platform == "win32" else "./start_bot.sh"
         print(f"网关已在后台启动 (PID={proc.pid})。")
         if os.getenv("ENABLE_WEBUI", "true").strip().lower() not in {"0", "false", "no", "off"}:
-            port = os.getenv("WEBUI_PORT", "8787").strip() or "8787"
+            port = os.getenv("WEBUI_PORT", "7878").strip() or "7878"
             print(f"  WebUI 本机: http://127.0.0.1:{port}")
             try:
                 from .webui_server import _detect_lan_ip
