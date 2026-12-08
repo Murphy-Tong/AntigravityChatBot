@@ -1,0 +1,14 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+bot_gateway/.venv/
+
+# Secrets and runtime data
+.env
+bot_gateway/.env
+bot_gateway/data/
+
+# macOS
+.DS_Store

@@ -1,0 +1,55 @@
+# Antigravity Multi-Platform Bot Gateway
+
+基于 **Antigravity Python SDK (`google-antigravity`)** 构建的可扩展多平台聊天机器人网关。
+
+## 架构设计
+
+```text
+bot_gateway/
+├── core/
+│   ├── types.py          # 平台无关的统一消息模型 (IncomingMessage)
+│   ├── channel.py        # 渠道抽象基类 (BaseChannel)
+│   ├── agent_manager.py  # Antigravity Agent 会话生命周期、并发锁与超时回收
+│   └── gateway.py        # 核心路由器 (鉴权、内置命令、Typing 心跳、长消息分片)
+├── channels/
+│   ├── weixin_ilink.py   # 微信个人号 ClawBot / iLink 长轮询渠道 + 扫码登录
+│   └── telegram.py       # Telegram Bot 异步渠道
+├── config.py             # 环境变量与 .env 配置加载
+└── main.py               # 程序入口与多渠道并行启动
+```
+
+### 扩展新平台（例如飞书、钉钉、Discord）
+只需在 `bot_gateway/channels/` 下新增一个继承 `BaseChannel` 的类，实现：
+1. `start(on_message)`：监听平台消息并转为 `IncomingMessage` 回调。
+2. `stop()`：优雅关闭连接。
+3. `send_text(chat_id, text)`：发送文本回复。
+4. `send_typing(chat_id)`（可选）：发送“正在输入”状态。
+
+然后在 `main.py` 中调用 `gateway.register_channel(...)` 注册即可，无需改动任何 Agent 逻辑。
+
+---
+
+## 快速开始（一键引导）
+
+直接运行根目录的总入口脚本即可：
+
+```bash
+./start_bot.sh
+```
+
+脚本会自动完成以下全部流程：
+1. 检查 Python 3.11+ 并自动创建虚拟环境 `bot_gateway/.venv`、安装所需依赖。
+2. 首次运行自动进入**交互式引导向导**（选择启用的渠道、微信终端扫码登录并自动填入白名单、选择模型和权限模式、生成 `bot_gateway/.env`）。
+3. 引导完成后直接启动网关；后续再次运行 `./start_bot.sh` 会跳过向导直接启动。
+
+常用参数：
+- `./start_bot.sh --setup`：重新运行配置引导向导
+- `./start_bot.sh --weixin-login`：仅重新扫码更新微信凭据
+
+### 内置聊天命令
+- `/new`（或 `/reset`）：新建对话，清空当前上下文（保留已选模型与权限）
+- `/model [模型名]`：查看当前模型与常用列表，或切换模型（如 `/model gemini-4-hydrogen`、`/model default`）
+- `/mode [ro|rw]`：查看或切换权限模式（`ro` 只读安全 / `rw` 读写与命令执行）
+- `/status`：查看当前会话状态（模型、权限、活跃状态、全局会话数）
+- `/id`：查看当前用户的 `user_id` 和 `chat_id`
+- `/help`：查看命令帮助

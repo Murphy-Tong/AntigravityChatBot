@@ -1,0 +1,270 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ZGMF-X10A 自由高达 // 高机动战术整备系统</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600;700&family=Orbitron:wght@500;700;900&family=Noto+Sans+SC:wght@400;500;700;900&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./styles.css" />
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://unpkg.com/three@0.170.0/build/three.module.js",
+        "three/addons/": "https://unpkg.com/three@0.170.0/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <!-- 3D 渲染画布 -->
+  <div id="canvas-container"></div>
+
+  <!-- 科幻暗角与微弱扫描线 -->
+  <div class="hud-vignette"></div>
+  <div class="hud-scanlines"></div>
+
+  <!-- 开机自检动画 -->
+  <div id="boot-overlay" class="boot-overlay">
+    <div class="boot-box">
+      <div class="boot-logo">Z.A.F.T. // 综合兵器开发局 · 机库整备终端</div>
+      <div class="boot-title">ZGMF-X10A 自由高达</div>
+      <div class="boot-log" id="boot-log">
+        <div>&gt; 反中子干扰器（N-Jammer Canceller）启动... <span class="ok">正常</span></div>
+        <div>&gt; 相转移装甲（PS Armor）能量回路校验... <span class="ok">100%</span></div>
+        <div>&gt; Hi-MAT 高机动气动弹性翼同步... <span class="ok">就绪</span></div>
+        <div>&gt; 全息机库反射环境与光影渲染管线... <span class="ok">已同步</span></div>
+      </div>
+      <div class="boot-progress-track">
+        <div class="boot-progress-bar"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 主战术 HUD -->
+  <div id="hud-root" class="hud-root">
+    <div class="corner-bracket tl"></div>
+    <div class="corner-bracket tr"></div>
+    <div class="corner-bracket bl"></div>
+    <div class="corner-bracket br"></div>
+
+    <!-- 顶部指挥栏 -->
+    <header class="hud-header">
+      <div class="header-left">
+        <div class="unit-badge">
+          <span class="pulse-dot"></span>
+          <span class="mono-tag">Z.A.F.T. 机库</span>
+        </div>
+        <div class="unit-title-group">
+          <h1 class="unit-code">ZGMF-X10A <span class="accent-cyan">自由高达</span></h1>
+          <div class="unit-sub">机动战士全息整备与战术遥测系统</div>
+        </div>
+      </div>
+
+      <div class="header-center">
+        <div class="status-pill">
+          <span class="label">反中子干扰器</span>
+          <span class="val cyan">运行中</span>
+        </div>
+        <div class="status-pill">
+          <span class="label">相转移装甲</span>
+          <span class="val cyan" id="ps-armor-state">已激活</span>
+        </div>
+        <div class="status-pill">
+          <span class="label">当前战斗形态</span>
+          <span class="val" id="combat-mode-badge">常规待机</span>
+        </div>
+      </div>
+
+      <div class="header-right">
+        <button class="hud-icon-btn" id="btn-autorotate" title="开启/关闭自动巡航旋转">
+          <span class="btn-dot active"></span> 自动巡航
+        </button>
+        <button class="hud-icon-btn" id="btn-xray" title="切换全息线框透视扫描">
+          <span class="btn-dot"></span> 线框扫描
+        </button>
+        <button class="hud-icon-btn" id="btn-sound" title="开启/关闭科幻音效">
+          <span class="btn-dot"></span> 科幻音效
+        </button>
+        <button class="hud-icon-btn" id="btn-hide-hud" title="隐藏界面 (快捷键 H)">
+          隐藏界面
+        </button>
+      </div>
+    </header>
+
+    <!-- 左侧面板：视角与武装 -->
+    <aside class="hud-panel panel-left">
+      <div class="panel-header">
+        <span class="panel-code">系统-01</span>
+        <h2>光学聚焦与武装系统</h2>
+      </div>
+
+      <div class="section-block">
+        <div class="section-label">局部特写运镜</div>
+        <div class="focus-grid">
+          <button class="focus-btn active" data-focus="overview">
+            <span class="idx">00</span>
+            <span class="name">全机概览</span>
+            <span class="cn">全景视角</span>
+          </button>
+          <button class="focus-btn" data-focus="head">
+            <span class="idx">01</span>
+            <span class="name">头部监视器</span>
+            <span class="cn">V型天线</span>
+          </button>
+          <button class="focus-btn" data-focus="core">
+            <span class="idx">02</span>
+            <span class="name">核动力胸甲</span>
+            <span class="cn">反应炉核心</span>
+          </button>
+          <button class="focus-btn" data-focus="wings">
+            <span class="idx">03</span>
+            <span class="name">机动兵装翼</span>
+            <span class="cn">十片羽翼</span>
+          </button>
+          <button class="focus-btn" data-focus="weapons">
+            <span class="idx">04</span>
+            <span class="name">重火力武装</span>
+            <span class="cn">光束/磁轨炮</span>
+          </button>
+        </div>
+      </div>
+
+      <div class="section-block">
+        <div class="section-label">机体武装挂载状态</div>
+        <ul class="weapon-list" id="weapon-list">
+          <li data-weapon="lupus">
+            <span class="w-code">MA-M20</span>
+            <span class="w-name">“天狼座”光束步枪</span>
+            <span class="w-status ready">就绪</span>
+          </li>
+          <li data-weapon="balaena">
+            <span class="w-code">M100×2</span>
+            <span class="w-name">“鲸式”等离子光束炮</span>
+            <span class="w-status" id="status-balaena">收纳</span>
+          </li>
+          <li data-weapon="xiphias">
+            <span class="w-code">MMI-M15×2</span>
+            <span class="w-name">“旗鱼”磁轨炮</span>
+            <span class="w-status" id="status-xiphias">收纳</span>
+          </li>
+          <li data-weapon="lacerta">
+            <span class="w-code">MA-M01×2</span>
+            <span class="w-name">“蜥式”光束军刀</span>
+            <span class="w-status ready">挂载</span>
+          </li>
+          <li data-weapon="shield">
+            <span class="w-code">防光束盾</span>
+            <span class="w-name">对光束层积盾牌</span>
+            <span class="w-status ready">装备</span>
+          </li>
+        </ul>
+      </div>
+    </aside>
+
+    <!-- 右侧面板：反应炉与视觉参数 -->
+    <aside class="hud-panel panel-right">
+      <div class="panel-header">
+        <span class="panel-code">遥测-02</span>
+        <h2>动力炉与环境控制</h2>
+      </div>
+
+      <div class="section-block">
+        <div class="metric-row">
+          <span>核裂变反应炉出力</span>
+          <span class="mono-val cyan" id="val-reactor">8,826 kW</span>
+        </div>
+        <div class="bar-track">
+          <div class="bar-fill cyan" id="bar-reactor" style="width: 78%"></div>
+        </div>
+
+        <div class="metric-row">
+          <span>主推进器总推力</span>
+          <span class="mono-val cyan" id="val-thruster">527,000 kg</span>
+        </div>
+        <div class="bar-track">
+          <div class="bar-fill blue" id="bar-thruster" style="width: 62%"></div>
+        </div>
+
+        <div class="metric-row">
+          <span>机动翼展开度</span>
+          <span class="mono-val" id="val-wings">18%</span>
+        </div>
+        <div class="bar-track">
+          <div class="bar-fill amber" id="bar-wings" style="width: 18%"></div>
+        </div>
+      </div>
+
+      <div class="section-block">
+        <div class="section-label">核动力谐波实时频谱</div>
+        <canvas id="waveform-canvas" width="248" height="64"></canvas>
+      </div>
+
+      <div class="section-block">
+        <div class="section-label">机库光影与辉光调节</div>
+        <div class="slider-group">
+          <div class="slider-label">
+            <span>光影辉光强度</span>
+            <span id="bloom-val">0.55</span>
+          </div>
+          <input type="range" id="slider-bloom" min="0" max="1.8" step="0.05" value="0.55" />
+        </div>
+        <div class="theme-switch-row">
+          <button class="theme-chip active" data-theme="cyan">战术青蓝</button>
+          <button class="theme-chip" data-theme="crimson">赤红警戒</button>
+          <button class="theme-chip" data-theme="orbital">轨道金辉</button>
+        </div>
+      </div>
+
+      <div class="section-block telemetry-coords">
+        <div class="section-label">光学传感器坐标遥测</div>
+        <div class="coord-grid">
+          <div><span class="k">方位角</span> <span class="v" id="tel-azm">000.0°</span></div>
+          <div><span class="k">俯仰角</span> <span class="v" id="tel-elv">015.2°</span></div>
+          <div><span class="k">视距</span> <span class="v" id="tel-dst">012.5m</span></div>
+          <div><span class="k">帧率</span> <span class="v" id="tel-fps">60</span></div>
+        </div>
+      </div>
+    </aside>
+
+    <!-- 底部战斗形态切换栏 -->
+    <footer class="hud-footer">
+      <div class="mode-dock">
+        <button class="mode-btn active" data-mode="standard">
+          <span class="mode-num">01</span>
+          <div class="mode-info">
+            <span class="mode-name">常规待机形态</span>
+            <span class="mode-desc">整备状态 · 机翼收拢</span>
+          </div>
+        </button>
+        <button class="mode-btn" data-mode="himat">
+          <span class="mode-num">02</span>
+          <div class="mode-info">
+            <span class="mode-name">Hi-MAT 高机动模式</span>
+            <span class="mode-desc">高机动空战 · 十片羽翼全展开</span>
+          </div>
+        </button>
+        <button class="mode-btn danger" data-mode="fullburst">
+          <span class="mode-num">03</span>
+          <div class="mode-info">
+            <span class="mode-name">FULL BURST 全弹发射</span>
+            <span class="mode-desc">等离子炮 &amp; 磁轨炮展开蓄能</span>
+          </div>
+        </button>
+      </div>
+      <div class="controls-hint">
+        <span>左键拖拽：旋转视角</span>
+        <span>滚轮：缩放细节</span>
+        <span>右键拖拽：平移视角</span>
+        <span>快捷键 H：隐藏界面</span>
+      </div>
+    </footer>
+  </div>
+
+  <!-- 恢复 HUD 按钮 -->
+  <button id="btn-show-hud" class="restore-hud-btn hidden">显示界面 [H]</button>
+
+  <script type="module" src="./js/main.js"></script>
+</body>
+</html>

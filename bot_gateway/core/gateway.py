@@ -1,0 +1,292 @@
+import asyncio
+import contextlib
+import logging
+from collections.abc import Awaitable, Callable
+
+from .agent_manager import COMMON_MODELS, AgentSessionManager
+from .channel import BaseChannel
+from .types import IncomingMessage
+
+logger = logging.getLogger(__name__)
+
+CommandHandler = Callable[[BaseChannel, IncomingMessage, str], Awaitable[None]]
+
+
+def split_text(text: str, max_length: int) -> list[str]:
+    """Split long text into chunks within max_length, preferring newline boundaries."""
+    if not text:
+        return []
+    if len(text) <= max_length:
+        return [text]
+
+    chunks: list[str] = []
+    remaining = text
+    while len(remaining) > max_length:
+        split_at = remaining.rfind("\n", 0, max_length)
+        if split_at <= 0:
+            split_at = max_length
+        chunks.append(remaining[:split_at].rstrip())
+        remaining = remaining[split_at:].lstrip("\n")
+    if remaining:
+        chunks.append(remaining)
+    return chunks
+
+
+class BotGateway:
+    """Central router connecting chat channels to Antigravity Agent sessions."""
+
+    def __init__(
+        self,
+        agent_manager: AgentSessionManager,
+        allowed_users: dict[str, set[str]] | None = None,
+        allow_all: bool = False,
+        idle_cleanup_interval: int = 300,
+    ) -> None:
+        self._agent_manager = agent_manager
+        self._allowed_users = allowed_users or {}
+        self._allow_all = allow_all
+        self._idle_cleanup_interval = idle_cleanup_interval
+        self._channels: dict[str, BaseChannel] = {}
+        self._cleanup_task: asyncio.Task[None] | None = None
+        self._commands: dict[str, CommandHandler] = {
+            "/help": self._cmd_help,
+            "/start": self._cmd_help,
+            "/new": self._cmd_new,
+            "/reset": self._cmd_new,
+            "/model": self._cmd_model,
+            "/mode": self._cmd_mode,
+            "/status": self._cmd_status,
+            "/id": self._cmd_id,
+        }
+
+    def register_channel(self, channel: BaseChannel) -> None:
+        if channel.name in self._channels:
+            raise ValueError(f"Channel '{channel.name}' is already registered.")
+        self._channels[channel.name] = channel
+        logger.info("Registered channel: %s", channel.name)
+
+    def _is_authorized(self, platform: str, user_id: str) -> bool:
+        if self._allow_all:
+            return True
+        platform_allowlist = self._allowed_users.get(platform, set())
+        if "*" in platform_allowlist:
+            return True
+        return user_id in platform_allowlist
+
+    async def handle_incoming(self, msg: IncomingMessage) -> None:
+        """Validate, route, and reply to an incoming message from any channel."""
+        text = msg.text.strip()
+        if not text:
+            return
+
+        channel = self._channels.get(msg.platform)
+        if channel is None:
+            logger.warning("Received message from unregistered channel: %s", msg.platform)
+            return
+
+        if not self._is_authorized(msg.platform, msg.user_id):
+            logger.warning(
+                "Unauthorized access blocked: platform=%s user_id=%s",
+                msg.platform,
+                msg.user_id,
+            )
+            await channel.send_text(
+                msg.chat_id,
+                f"未授权访问。如需使用，请将你的 user_id (`{msg.user_id}`) 加入白名单。",
+            )
+            return
+
+        if text.startswith("/"):
+            handled = await self._handle_command(channel, msg, text)
+            if handled:
+                return
+
+        typing_task = asyncio.create_task(self._typing_loop(channel, msg.chat_id))
+        try:
+            reply = await self._agent_manager.chat(msg.platform, msg.chat_id, text)
+        except Exception as exc:
+            logger.exception("Agent failed for %s/%s", msg.platform, msg.chat_id)
+            reply = f"处理请求时出错：{exc}"
+        finally:
+            typing_task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await typing_task
+
+        if not reply:
+            reply = "（无文本输出）"
+
+        for chunk in split_text(reply, channel.max_message_length):
+            await channel.send_text(msg.chat_id, chunk)
+
+    async def _handle_command(
+        self, channel: BaseChannel, msg: IncomingMessage, text: str
+    ) -> bool:
+        parts = text.split(maxsplit=1)
+        cmd = parts[0].lower().split("@", maxsplit=1)[0]
+        arg = parts[1].strip() if len(parts) > 1 else ""
+
+        handler = self._commands.get(cmd)
+        if handler is None:
+            return False
+
+        await handler(channel, msg, arg)
+        return True
+
+    async def _cmd_help(
+        self, channel: BaseChannel, msg: IncomingMessage, _arg: str
+    ) -> None:
+        info = self._agent_manager.get_session_status(msg.platform, msg.chat_id)
+        mode = "读写/命令执行 (rw)" if info["capabilities"] else "只读安全 (ro)"
+        help_text = (
+            "Antigravity Bot 可用命令：\n"
+            "/new (或 /reset) - 新建对话，清空当前上下文\n"
+            "/model [模型名] - 查看或切换模型（如 /model gemini-4-hydrogen）\n"
+            "/mode [ro|rw] - 查看或切换权限模式（只读 / 读写命令执行）\n"
+            "/status - 查看当前会话状态\n"
+            "/id - 查看你的 user_id 和 chat_id\n"
+            "/help - 显示本帮助\n\n"
+            f"当前模型：{info['model']}\n"
+            f"当前权限：{mode}"
+        )
+        await channel.send_text(msg.chat_id, help_text)
+
+    async def _cmd_new(
+        self, channel: BaseChannel, msg: IncomingMessage, _arg: str
+    ) -> None:
+        existed = await self._agent_manager.reset_session(msg.platform, msg.chat_id)
+        info = self._agent_manager.get_session_status(msg.platform, msg.chat_id)
+        prefix = "已开启新会话（旧上下文已清空）。" if existed else "已准备好新会话。"
+        await channel.send_text(
+            msg.chat_id,
+            f"{prefix}\n当前模型：{info['model']}",
+        )
+
+    async def _cmd_model(
+        self, channel: BaseChannel, msg: IncomingMessage, arg: str
+    ) -> None:
+        info = self._agent_manager.get_session_status(msg.platform, msg.chat_id)
+        if not arg:
+            models_list = "\n".join(f"- {m}" for m in COMMON_MODELS)
+            await channel.send_text(
+                msg.chat_id,
+                f"当前模型：{info['model']}\n\n"
+                f"常用模型参考：\n{models_list}\n\n"
+                "切换示例：/model gemini-4-hydrogen\n"
+                "恢复默认：/model default",
+            )
+            return
+
+        new_model = None if arg.lower() == "default" else arg
+        await self._agent_manager.set_model(msg.platform, msg.chat_id, new_model)
+        display_name = new_model or "SDK 默认"
+        await channel.send_text(
+            msg.chat_id,
+            f"已将当前会话模型切换为：{display_name}（已重置上下文，下一条消息生效）。",
+        )
+
+    async def _cmd_mode(
+        self, channel: BaseChannel, msg: IncomingMessage, arg: str
+    ) -> None:
+        info = self._agent_manager.get_session_status(msg.platform, msg.chat_id)
+        current_mode = "读写/命令执行 (rw)" if info["capabilities"] else "只读安全 (ro)"
+
+        if not arg:
+            await channel.send_text(
+                msg.chat_id,
+                f"当前权限模式：{current_mode}\n"
+                "用法：/mode ro（只读）或 /mode rw（读写与命令执行）",
+            )
+            return
+
+        target = arg.lower()
+        if target not in {"ro", "rw"}:
+            await channel.send_text(msg.chat_id, "无效参数，请使用 `/mode ro` 或 `/mode rw`。")
+            return
+
+        want_rw = target == "rw"
+        if want_rw and not info["capabilities"] and not self._agent_manager.allow_mode_switch:
+            await channel.send_text(
+                msg.chat_id,
+                "当前服务端禁止通过聊天提权到 rw 模式。\n"
+                "如需开启，请在服务端 .env 中设置 AGENT_ALLOW_MODE_SWITCH=true。",
+            )
+            return
+
+        await self._agent_manager.set_capabilities(msg.platform, msg.chat_id, want_rw)
+        new_mode = "读写/命令执行 (rw)" if want_rw else "只读安全 (ro)"
+        await channel.send_text(
+            msg.chat_id,
+            f"已切换权限模式为：{new_mode}（已重置上下文，下一条消息生效）。",
+        )
+
+    async def _cmd_status(
+        self, channel: BaseChannel, msg: IncomingMessage, _arg: str
+    ) -> None:
+        info = self._agent_manager.get_session_status(msg.platform, msg.chat_id)
+        mode = "读写/命令执行 (rw)" if info["capabilities"] else "只读安全 (ro)"
+        active = "运行中" if info["active"] else "待唤醒（下一条消息启动）"
+        await channel.send_text(
+            msg.chat_id,
+            f"平台：{msg.platform}\n"
+            f"会话状态：{active}\n"
+            f"当前模型：{info['model']}\n"
+            f"权限模式：{mode}\n"
+            f"空闲回收：{info['ttl_seconds']} 秒\n"
+            f"全局活跃会话数：{info['total_active_sessions']}",
+        )
+
+    async def _cmd_id(
+        self, channel: BaseChannel, msg: IncomingMessage, _arg: str
+    ) -> None:
+        await channel.send_text(
+            msg.chat_id,
+            f"platform: {msg.platform}\nuser_id: {msg.user_id}\nchat_id: {msg.chat_id}",
+        )
+
+    @staticmethod
+    async def _typing_loop(channel: BaseChannel, chat_id: str) -> None:
+        while True:
+            try:
+                await channel.send_typing(chat_id)
+            except Exception:
+                logger.debug("Typing indicator failed for %s/%s", channel.name, chat_id)
+            await asyncio.sleep(4)
+
+    async def _idle_cleanup_loop(self) -> None:
+        while True:
+            await asyncio.sleep(self._idle_cleanup_interval)
+            try:
+                evicted = await self._agent_manager.evict_idle_sessions()
+                if evicted:
+                    logger.info("Evicted %d idle Agent session(s)", evicted)
+            except Exception:
+                logger.exception("Error during idle session cleanup")
+
+    async def run(self) -> None:
+        """Start all registered channels and run until stopped or cancelled."""
+        if not self._channels:
+            raise RuntimeError("No channels registered. Enable at least one channel.")
+
+        self._cleanup_task = asyncio.create_task(self._idle_cleanup_loop())
+        try:
+            await asyncio.gather(
+                *(ch.start(self.handle_incoming) for ch in self._channels.values())
+            )
+        finally:
+            await self.stop()
+
+    async def stop(self) -> None:
+        """Stop cleanup task, all channels, and all Agent sessions."""
+        if self._cleanup_task is not None:
+            self._cleanup_task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await self._cleanup_task
+            self._cleanup_task = None
+
+        for channel in self._channels.values():
+            try:
+                await channel.stop()
+            except Exception:
+                logger.exception("Failed to stop channel %s", channel.name)
+
+        await self._agent_manager.close_all()

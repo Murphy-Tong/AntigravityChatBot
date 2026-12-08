@@ -1,0 +1,10 @@
+# Core Antigravity SDK
+google-antigravity
+
+# Weixin ClawBot / iLink channel
+weixin-ilink-client
+httpx>=0.27.0
+qrcode>=7.4.2
+
+# Optional: Telegram channel (uncomment or install when enabling Telegram)
+# python-telegram-bot>=21.0
