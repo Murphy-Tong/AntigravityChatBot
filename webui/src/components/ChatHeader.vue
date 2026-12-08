@@ -75,8 +75,10 @@ const permissionLabel = computed(
   height: var(--header-h);
   flex-shrink: 0;
   padding: 0 16px 0 20px;
-  border-bottom: 1px solid var(--border);
-  background: var(--bg);
+  border-bottom: 1px solid color-mix(in srgb, var(--border) 82%, transparent);
+  background: color-mix(in srgb, var(--bg) 82%, transparent);
+  -webkit-backdrop-filter: blur(10px) saturate(1.04);
+  backdrop-filter: blur(10px) saturate(1.04);
 }
 
 .sidebar-toggle {
@@ -97,7 +99,7 @@ const permissionLabel = computed(
   font-family: var(--font-serif);
   font-size: var(--text-15);
   font-weight: 600;
-  letter-spacing: 0.02em;
+  letter-spacing: 0.03em;
   text-overflow: ellipsis;
   white-space: nowrap;
 }

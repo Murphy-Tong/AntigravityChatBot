@@ -65,12 +65,18 @@ defineExpose({ scrollToBottom });
     <div ref="scrollEl" class="messages-scroll" @scroll.passive="onScroll">
       <div class="messages-inner">
         <div v-if="!messages.length && !loading" class="welcome">
-          <div class="welcome-verse">东风夜放花千树 · 更吹落 星如雨</div>
-          <div class="welcome-halo">
-            <Avatar :value="assistantAvatar" :name="assistantName" :size="48" />
+          <div class="welcome-banner" aria-hidden="true">
+            <span class="welcome-banner-main">东风夜放花千树</span>
+            <span class="welcome-banner-sub">更吹落 星如雨</span>
           </div>
-          <h2>你好，我是 {{ assistantName }}</h2>
-          <p>发送消息、粘贴截图或拖入文件，开始新的对话。</p>
+          <div class="welcome-moon">
+            <Avatar :value="assistantAvatar" :name="assistantName" :size="44" />
+            <span class="welcome-seal" aria-hidden="true">元夕</span>
+          </div>
+          <div class="welcome-copy">
+            <h2>你好，我是 <em>{{ assistantName }}</em></h2>
+            <p>发送消息、粘贴截图或拖入文件，开始新的对话。</p>
+          </div>
           <div v-if="prompts.length" class="quick-prompts">
             <button
               v-for="prompt in prompts"
@@ -143,141 +149,189 @@ defineExpose({ scrollToBottom });
   height: 8px;
 }
 
+/* 欢迎页：非对称书画构图 —— 左上月轮压角印，右上竖排条幅，下方墨字与诗笺 */
 .welcome {
+  position: relative;
   display: flex;
   flex-direction: column;
-  align-items: center;
-  padding: 56px 12px 20px;
-  text-align: center;
+  align-items: flex-start;
+  padding: 54px 26px 24px;
+  text-align: left;
+  overflow: hidden;
 }
 
-.welcome-verse {
-  margin-bottom: 22px;
-  color: var(--accent-strong);
+/* 右上竖排条幅 */
+.welcome-banner {
+  position: absolute;
+  top: 38px;
+  right: 20px;
+  display: flex;
+  flex-direction: row-reverse;
+  align-items: flex-start;
+  gap: 10px;
   font-family: var(--font-serif);
-  font-size: var(--text-13);
-  font-weight: 600;
-  letter-spacing: 0.32em;
-  opacity: 0.9;
+  pointer-events: none;
+  user-select: none;
 }
 
-/* 头像月华灯辉：金环光晕 + 呼吸 */
-.welcome-halo {
+.welcome-banner-main,
+.welcome-banner-sub {
+  writing-mode: vertical-rl;
+  -webkit-writing-mode: vertical-rl;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.welcome-banner-main {
+  font-size: 22px;
+  font-weight: 600;
+  letter-spacing: 0.2em;
+  color: var(--accent-strong);
+}
+
+.welcome-banner-sub {
+  margin-top: 6px;
+  font-size: var(--text-12);
+  letter-spacing: 0.18em;
+  color: var(--text-3);
+}
+
+/* 左上月轮：细环呼吸 + 压角朱砂印 */
+.welcome-moon {
   position: relative;
   display: grid;
   place-items: center;
-  width: 92px;
-  height: 92px;
+  width: 96px;
+  height: 96px;
+  margin-bottom: 26px;
   border-radius: 50%;
-  background: radial-gradient(circle, var(--moon-glow) 0%, transparent 68%);
+  background: radial-gradient(circle at 40% 34%, var(--moon-glow) 0%, transparent 66%);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 30%, transparent),
+    0 0 0 6px color-mix(in srgb, var(--accent) 8%, transparent);
+  animation: moon-breathe 6s ease-in-out infinite;
 }
 
-.welcome-halo::before {
-  content: "";
-  position: absolute;
-  inset: -14px;
+.welcome-moon > :deep(.avatar) {
   border-radius: 50%;
-  border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent);
-  box-shadow: 0 0 26px 6px var(--accent-soft);
-  animation: halo-breathe 4.5s ease-in-out infinite;
 }
 
-.welcome-halo > :deep(.avatar) {
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 55%, transparent),
-    0 6px 20px rgba(var(--ember-a), 0.35);
-}
-
-@keyframes halo-breathe {
+@keyframes moon-breathe {
   0%,
   100% {
-    opacity: 0.55;
-    transform: scale(0.96);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 26%, transparent),
+      0 0 0 6px color-mix(in srgb, var(--accent) 6%, transparent);
   }
   50% {
-    opacity: 1;
-    transform: scale(1.04);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 46%, transparent),
+      0 0 0 9px color-mix(in srgb, var(--accent) 10%, transparent);
   }
+}
+
+/* 朱砂压角印 */
+.welcome-seal {
+  position: absolute;
+  right: -14px;
+  bottom: -10px;
+  display: inline-grid;
+  place-items: center;
+  width: 26px;
+  height: 34px;
+  border-radius: 4px;
+  background: var(--seal);
+  color: var(--seal-fg);
+  font-family: var(--font-serif);
+  font-size: 11px;
+  line-height: 1;
+  letter-spacing: 2px;
+  writing-mode: vertical-rl;
+  -webkit-writing-mode: vertical-rl;
+  text-indent: 2px;
+  transform: rotate(-5deg);
+  box-shadow: 0 2px 7px rgba(var(--ember-b), 0.34);
+}
+
+/* 墨字落款 */
+.welcome-copy {
+  max-width: 100%;
 }
 
 .welcome h2 {
-  margin: 20px 0 8px;
   font-family: var(--font-serif);
   font-size: var(--text-28);
   font-weight: 600;
-  letter-spacing: 0.02em;
-  line-height: 1.3;
-  /* 金红流光标题：灯火金 → 绛红 → 灯火金 */
-  background: linear-gradient(
-    100deg,
-    var(--accent-strong) 0%,
-    var(--accent-2) 42%,
-    var(--accent) 74%,
-    var(--accent-strong) 100%
-  );
-  background-size: 220% auto;
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-  animation: title-sheen 7s linear infinite;
+  letter-spacing: 0.03em;
+  line-height: 1.32;
+  color: var(--text);
 }
 
-@keyframes title-sheen {
-  to {
-    background-position: 220% center;
-  }
+.welcome h2 em {
+  position: relative;
+  font-style: normal;
+  color: var(--accent-strong);
+  padding-bottom: 1px;
+  border-bottom: 2px solid color-mix(in srgb, var(--seal) 55%, transparent);
 }
 
 .welcome p {
-  max-width: 420px;
+  max-width: 300px;
+  margin-top: 12px;
   color: var(--text-3);
   font-size: var(--text-13);
-  line-height: 1.7;
+  line-height: 1.75;
 }
 
-/* 快捷提问：便签纸，微微错位摆放 */
+/* 快捷提问：一叠诗笺，左侧朱砂短签 */
 .quick-prompts {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 10px;
   width: 100%;
-  max-width: 520px;
-  margin-top: 30px;
+  max-width: 528px;
+  margin-top: 34px;
 }
 
 .quick-chip {
-  padding: 12px 14px;
-  border: 1px dashed var(--border-strong);
+  position: relative;
+  padding: 12px 14px 12px 18px;
+  border: 1px solid var(--border);
   border-radius: var(--radius-note);
-  background: var(--surface);
+  background: color-mix(in srgb, var(--surface) 88%, transparent);
   color: var(--text-2);
+  font-family: var(--font-serif);
   font-size: 12.5px;
-  line-height: 1.55;
+  letter-spacing: 0.01em;
+  line-height: 1.6;
   text-align: left;
+  backdrop-filter: blur(2px);
   transition: transform var(--dur) var(--ease), border-color var(--dur) var(--ease),
     box-shadow var(--dur) var(--ease), color var(--dur) var(--ease);
 }
 
-.quick-chip:nth-child(1) {
-  transform: rotate(-0.4deg);
-}
-
-.quick-chip:nth-child(2) {
-  transform: rotate(0.35deg);
-}
-
-.quick-chip:nth-child(3) {
-  transform: rotate(0.3deg);
-}
-
-.quick-chip:nth-child(4) {
-  transform: rotate(-0.3deg);
+.quick-chip::before {
+  content: "";
+  position: absolute;
+  left: 8px;
+  top: 11px;
+  bottom: 11px;
+  width: 2px;
+  border-radius: 2px;
+  background: var(--accent-2);
+  opacity: 0.7;
+  transition: opacity var(--dur) var(--ease), top var(--dur) var(--ease),
+    bottom var(--dur) var(--ease);
 }
 
 .quick-chip:hover {
-  border-color: var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 50%, var(--border));
   box-shadow: var(--shadow-lift);
   color: var(--text);
-  transform: translateY(-2px) rotate(0deg);
+  transform: translateY(-2px);
+}
+
+.quick-chip:hover::before {
+  opacity: 1;
+  top: 7px;
+  bottom: 7px;
 }
 
 .jump-btn {
@@ -306,22 +360,37 @@ defineExpose({ scrollToBottom });
   }
 
   .welcome {
-    padding: 34px 4px 10px;
+    padding: 44px 18px 16px;
+  }
+
+  .welcome-banner {
+    top: 30px;
+    right: 12px;
+    gap: 8px;
+  }
+
+  .welcome-banner-main {
+    font-size: 19px;
+  }
+
+  .welcome-moon {
+    width: 84px;
+    height: 84px;
+    margin-bottom: 22px;
   }
 
   .welcome h2 {
     font-size: var(--text-22);
-    margin-top: 14px;
+  }
+
+  .welcome p {
+    font-size: var(--text-12);
   }
 
   .quick-prompts {
-    grid-template-columns: minmax(0, 1fr);
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 8px;
-    margin-top: 22px;
-  }
-
-  .quick-chip {
-    transform: none;
+    margin-top: 26px;
   }
 }
 </style>

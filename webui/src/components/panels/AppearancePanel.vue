@@ -222,15 +222,15 @@ async function saveAll() {
   padding: 8px;
   border-radius: var(--radius-sm);
   border: 1px solid var(--border);
-  background: #f7edd8;
+  background: #f4ecd8;
 }
 
 .mode-preview.mode-dark {
-  background: #090d18;
+  background: #0a0e16;
 }
 
 .mode-preview.mode-system {
-  background: linear-gradient(110deg, #f7edd8 0 50%, #090d18 50% 100%);
+  background: linear-gradient(110deg, #f4ecd8 0 50%, #0a0e16 50% 100%);
 }
 
 .preview-bar {

@@ -137,8 +137,10 @@ defineExpose({
   flex-shrink: 0;
   height: 100%;
   padding: 16px 12px 10px;
-  border-right: 1px solid var(--border);
-  background: var(--bg-2);
+  border-right: 1px solid color-mix(in srgb, var(--border) 88%, transparent);
+  background: color-mix(in srgb, var(--bg-2) 80%, transparent);
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
 }
 
 .brand {

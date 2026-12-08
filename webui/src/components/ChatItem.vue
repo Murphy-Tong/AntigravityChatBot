@@ -149,7 +149,7 @@ onBeforeUnmount(() => document.removeEventListener("click", closeMenu));
   content-visibility: auto;
 }
 
-/* 选中：苔绿细竖条 + 纸色底 */
+/* 选中：朱砂细竖签 + 纸色底 */
 .chat-item::before {
   content: "";
   position: absolute;
@@ -158,7 +158,7 @@ onBeforeUnmount(() => document.removeEventListener("click", closeMenu));
   left: 0;
   width: 3px;
   border-radius: 2px;
-  background: var(--accent);
+  background: var(--seal);
   opacity: 0;
   transition: opacity var(--dur) var(--ease);
 }

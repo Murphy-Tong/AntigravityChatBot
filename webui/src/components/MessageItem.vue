@@ -212,9 +212,9 @@ async function onMarkdownClick(event) {
   align-self: flex-end;
   max-width: 100%;
   padding: 10px 14px;
-  border: 1px solid var(--border);
-  border-radius: 14px 14px 4px 14px;
-  background: var(--surface-2);
+  border: 1px solid color-mix(in srgb, var(--seal) 26%, var(--border));
+  border-radius: 13px 13px 3px 13px;
+  background: color-mix(in srgb, var(--seal) 11%, var(--surface));
   color: var(--text);
   white-space: pre-wrap;
   word-break: break-word;

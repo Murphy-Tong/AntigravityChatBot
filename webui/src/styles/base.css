@@ -26,7 +26,7 @@ body {
   isolation: isolate;
 }
 
-/* 夜空/暮色天幕：多层渐变做出真实纵深——顶天幕、中段光带、地平线灯海与四周暗角 */
+/* 宣纸/绢本：极淡的水墨氤氲做纵深，若隐若现，不聚成团 */
 body::before {
   content: "";
   position: fixed;
@@ -34,44 +34,28 @@ body::before {
   z-index: -1;
   pointer-events: none;
   background-image:
-    radial-gradient(
-      140% 70% at 50% -10%,
-      var(--sky-top) 0%,
-      transparent 60%
-    ),
-    radial-gradient(
-      120% 55% at 50% 104%,
-      var(--sky-horizon) 0%,
-      var(--sky-band) 32%,
-      transparent 68%
-    ),
-    radial-gradient(
-      160% 90% at 50% 50%,
-      transparent 52%,
-      var(--sky-vignette) 100%
-    ),
+    radial-gradient(120% 90% at 22% 6%, var(--wash-a) 0%, transparent 56%),
+    radial-gradient(110% 95% at 84% 98%, var(--wash-horizon) 0%, transparent 56%),
+    radial-gradient(90% 80% at 50% -6%, var(--wash-b) 0%, transparent 60%),
+    radial-gradient(150% 130% at 50% 50%, transparent 58%, var(--vignette) 100%),
     var(--paper-noise);
   background-repeat: no-repeat;
 }
 
-/* 地平线一抹月华灯辉，让底部有“千树华灯”的落光 */
+/* 地平线一抹极淡灯辉，像远处灯火映在纸上 */
 body::after {
   content: "";
   position: fixed;
   left: 50%;
-  bottom: -24vh;
+  bottom: -32vh;
   z-index: -1;
-  width: 120vw;
-  height: 52vh;
+  width: 130vw;
+  height: 62vh;
   transform: translateX(-50%);
   pointer-events: none;
-  background: radial-gradient(
-    50% 50% at 50% 50%,
-    var(--moon-glow) 0%,
-    transparent 70%
-  );
-  opacity: 0.5;
-  filter: blur(20px);
+  background: radial-gradient(50% 50% at 50% 50%, var(--moon-glow) 0%, transparent 72%);
+  opacity: 0.65;
+  filter: blur(28px);
 }
 
 button,

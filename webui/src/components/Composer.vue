@@ -180,9 +180,11 @@ defineExpose({ focus });
   max-width: var(--content-w);
   margin: 0 auto;
   padding: 9px;
-  border: 1px solid var(--border);
+  border: 1px solid color-mix(in srgb, var(--border) 85%, transparent);
   border-radius: var(--radius-card);
-  background: var(--surface);
+  background: color-mix(in srgb, var(--surface) 90%, transparent);
+  -webkit-backdrop-filter: blur(10px) saturate(1.03);
+  backdrop-filter: blur(10px) saturate(1.03);
   box-shadow: var(--shadow-lift);
   transition: border-color var(--dur) var(--ease), box-shadow var(--dur) var(--ease);
 }
@@ -322,12 +324,14 @@ defineExpose({ focus });
   padding: 0;
   flex-shrink: 0;
   border: none;
-  border-radius: 50%;
-  background: var(--accent);
-  color: var(--accent-fg);
+  border-radius: 9px;
+  background: var(--seal);
+  color: var(--seal-fg);
   font-size: var(--text-12);
   font-weight: 600;
-  transition: background var(--dur) var(--ease), opacity var(--dur) var(--ease);
+  box-shadow: 0 2px 8px rgba(var(--ember-b), 0.28);
+  transition: background var(--dur) var(--ease), opacity var(--dur) var(--ease),
+    transform var(--dur) var(--ease);
 }
 
 .send-btn svg {
@@ -336,7 +340,8 @@ defineExpose({ focus });
 }
 
 .send-btn:hover:not(:disabled) {
-  background: var(--accent-hover);
+  background: color-mix(in srgb, var(--seal) 88%, #000);
+  transform: translateY(-1px);
 }
 
 .send-btn:disabled {
