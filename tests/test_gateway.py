@@ -81,6 +81,9 @@ class TestGateway(unittest.IsolatedAsyncioTestCase):
                 "/ws",
                 f"/ws {new_ws}",
                 f"/ws {file_path}",
+                "/soul",
+                "/soul 傲娇猫娘",
+                "/soul default",
                 "/id",
                 "/stop",
             ]:

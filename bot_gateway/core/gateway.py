@@ -119,6 +119,7 @@ class BotGateway:
             "/model": self._cmd_model,
             "/mode": self._cmd_mode,
             "/ws": self._cmd_workspace,
+            "/soul": self._cmd_soul,
             "/status": self._cmd_status,
             "/id": self._cmd_id,
         }
@@ -310,6 +311,7 @@ class BotGateway:
             "/model [模型名] - 查看或切换模型（如 /model gemini-4-hydrogen）\n"
             "/mode [ro|rw|turbo] - 查看或切换权限模式（只读 / 读写 / 全自动）\n"
             "/ws [路径] - 查看或切换工作区目录\n"
+            "/soul [人设] - 查看或切换机器人人设（/soul default 恢复默认）\n"
             "/status - 查看当前会话状态\n"
             "/id - 查看你的 user_id 和 chat_id\n"
             "/help - 显示本帮助\n\n"
@@ -505,6 +507,31 @@ class BotGateway:
             channel.send_text,
             msg.chat_id,
             f"已切换工作区为：{', '.join(resolved)}（已重置上下文，下一条消息生效）。{extra}",
+        )
+
+    async def _cmd_soul(
+        self, channel: BaseChannel, msg: IncomingMessage, arg: str
+    ) -> None:
+        info = self._agent_manager.get_session_status(msg.platform, msg.chat_id)
+        if not arg:
+            await self._retry_send(
+                channel,
+                channel.send_text,
+                msg.chat_id,
+                f"当前 Soul 人设：\n{info.get('soul', '')}\n\n"
+                "修改示例：/soul 你是一个严谨的高级架构师\n"
+                "恢复默认：/soul default",
+            )
+            return
+
+        new_soul = None if arg.lower() == "default" else arg
+        await self._agent_manager.set_soul(msg.platform, msg.chat_id, new_soul)
+        label = "已恢复默认 Soul 人设" if new_soul is None else f"已更新 Soul 人设为：{new_soul}"
+        await self._retry_send(
+            channel,
+            channel.send_text,
+            msg.chat_id,
+            f"{label}（已重置上下文，下一条消息生效）。",
         )
 
     async def _cmd_status(

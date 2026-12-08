@@ -43,6 +43,7 @@ class SessionPreferences:
     workspaces: list[str] = field(default_factory=list)
     enable_capabilities: bool = False
     permission_mode: str = "ro"
+    soul: str | None = None
     conversation_id: str | None = None
 
 
@@ -158,6 +159,7 @@ class AgentSessionManager:
                 workspaces=saved_ws,
                 enable_capabilities=pm in {"rw", "turbo"},
                 permission_mode=pm,
+                soul=item.get("soul"),
                 conversation_id=item.get("conversation_id"),
             )
         logger.info("Loaded %d persisted chat session(s) from %s", len(self._prefs), self._state_file)
@@ -209,7 +211,7 @@ class AgentSessionManager:
         from google.antigravity import CapabilitiesConfig, LocalAgentConfig
 
         kwargs: dict[str, Any] = {
-            "system_instructions": self._system_instructions,
+            "system_instructions": prefs.soul or self._system_instructions,
         }
         if prefs.model:
             kwargs["model"] = prefs.model
@@ -378,7 +380,10 @@ class AgentSessionManager:
     # agy CLI backend helpers (uses local Antigravity OAuth subscription)
     # ------------------------------------------------------------------
     def _build_cli_prompt(
-        self, prompt: str, attachments: tuple[Attachment, ...]
+        self,
+        prefs: SessionPreferences,
+        prompt: str,
+        attachments: tuple[Attachment, ...],
     ) -> str:
         text_body = prompt.strip() or "请查看并分析我发送的附件。"
         if attachments:
@@ -387,6 +392,13 @@ class AgentSessionManager:
                 for att in attachments
             ]
             text_body = f"{text_body}\n\n" + "\n".join(notes)
+
+        effective_soul = (prefs.soul or self._system_instructions or "").strip()
+        if not prefs.conversation_id and effective_soul:
+            text_body = (
+                f"[系统人设 / Soul]\n{effective_soul}\n\n"
+                f"[用户消息]\n{text_body}"
+            )
         return text_body
 
     @staticmethod
@@ -604,7 +616,7 @@ class AgentSessionManager:
         on_progress: ProgressCallback | None = None,
     ) -> str:
         prefs = self._get_prefs(key)
-        prompt_text = self._build_cli_prompt(prompt, attachments)
+        prompt_text = self._build_cli_prompt(prefs, prompt, attachments)
         resuming = bool(prefs.conversation_id)
 
         rc, reply_text, stderr_text, new_conv_id = await self._invoke_agy(
@@ -741,6 +753,22 @@ class AgentSessionManager:
             if agent is not None:
                 await self._safe_exit(key, agent)
 
+    async def set_soul(self, platform: str, chat_id: str, soul: str | None) -> None:
+        """Update per-chat soul/system persona and reset active Agent + conversation."""
+        key: SessionKey = (platform, chat_id)
+        lock = self._get_lock(key)
+
+        async with lock:
+            prefs = self._get_prefs(key)
+            prefs.soul = soul
+            prefs.conversation_id = None
+            self._save_state()
+
+            agent = self._sessions.pop(key, None)
+            self._last_active.pop(key, None)
+            if agent is not None:
+                await self._safe_exit(key, agent)
+
     def get_session_status(self, platform: str, chat_id: str) -> dict[str, Any]:
         """Return a snapshot of the session's active state and persisted preferences."""
         key: SessionKey = (platform, chat_id)
@@ -752,6 +780,7 @@ class AgentSessionManager:
             "workspaces": prefs.workspaces,
             "capabilities": prefs.enable_capabilities,
             "permission_mode": prefs.permission_mode,
+            "soul": prefs.soul or self._system_instructions,
             "conversation_id": prefs.conversation_id,
             "persistence_enabled": self._backend == "cli" or self._save_dir is not None,
             "total_active_sessions": len(self._sessions),

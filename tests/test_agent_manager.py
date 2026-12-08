@@ -54,6 +54,7 @@ print(json.dumps({{"event": "result", "result": {{"conversation_id": conv_id, "r
             fake_agy.chmod(fake_agy.stat().st_mode | stat.S_IEXEC)
 
             mgr = AgentSessionManager(
+                system_instructions="你是一只傲娇猫娘",
                 backend="cli",
                 agy_bin=str(fake_agy),
                 default_model="gemini-4-hydrogen",
@@ -62,7 +63,8 @@ print(json.dumps({{"event": "result", "result": {{"conversation_id": conv_id, "r
                 state_file=state_file,
             )
             r1 = await mgr.chat("weixin", "u1", "hello")
-            self.assertEqual(r1, "cli:hello")
+            self.assertIn("你是一只傲娇猫娘", r1)
+            self.assertIn("hello", r1)
             self.assertTrue(missing_ws.is_dir())
 
             # Restart manager and verify state resume + alias mapping
@@ -81,6 +83,8 @@ print(json.dumps({{"event": "result", "result": {{"conversation_id": conv_id, "r
             records = [json.loads(line) for line in calls_log.read_text().splitlines()]
             self.assertIn("--dangerously-skip-permissions", records[0]["args"])
             self.assertIn("Gemini 4 Hydrogen (Medium)", records[0]["args"])
+            self.assertIn("你是一只傲娇猫娘", records[0]["args"][-1])
+            self.assertNotIn("你是一只傲娇猫娘", records[1]["args"][-1])
             self.assertEqual(Path(records[0]["cwd"]).resolve(), missing_ws.resolve())
             self.assertNotIn("-r", records[0]["args"])
             self.assertIn("-r", records[1]["args"])
