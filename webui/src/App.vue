@@ -13,6 +13,7 @@ import Composer from "./components/Composer.vue";
 import SessionDrawer from "./components/SessionDrawer.vue";
 import SettingsView from "./components/SettingsView.vue";
 import LogsDrawer from "./components/LogsDrawer.vue";
+import EmberField from "./components/EmberField.vue";
 
 const QUICK_PROMPTS = [
   "今天过得怎么样？陪我聊会儿天吧",
@@ -347,6 +348,7 @@ watch(
 </script>
 
 <template>
+  <EmberField />
   <div class="shell" :class="{ collapsed: sidebarCollapsed && !isNarrow }">
     <div v-if="drawerOpen" class="drawer-scrim" @click="drawerOpen = false"></div>
 
@@ -476,8 +478,11 @@ watch(
   display: flex;
   width: 100%;
   height: 100dvh;
-  background: var(--bg);
+  /* 透明，让 body 的夜空/暮色光晕与星火粒子透出来 */
+  background: transparent;
   color: var(--text);
+  position: relative;
+  z-index: 1;
 }
 
 .main {

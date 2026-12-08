@@ -15,8 +15,6 @@ body,
 
 body {
   background-color: var(--bg);
-  background-image: var(--paper-noise);
-  background-attachment: fixed;
   color: var(--text);
   font-family: var(--font-sans);
   font-size: var(--text-14);
@@ -24,6 +22,56 @@ body {
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   -webkit-tap-highlight-color: transparent;
+  position: relative;
+  isolation: isolate;
+}
+
+/* 夜空/暮色天幕：多层渐变做出真实纵深——顶天幕、中段光带、地平线灯海与四周暗角 */
+body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background-image:
+    radial-gradient(
+      140% 70% at 50% -10%,
+      var(--sky-top) 0%,
+      transparent 60%
+    ),
+    radial-gradient(
+      120% 55% at 50% 104%,
+      var(--sky-horizon) 0%,
+      var(--sky-band) 32%,
+      transparent 68%
+    ),
+    radial-gradient(
+      160% 90% at 50% 50%,
+      transparent 52%,
+      var(--sky-vignette) 100%
+    ),
+    var(--paper-noise);
+  background-repeat: no-repeat;
+}
+
+/* 地平线一抹月华灯辉，让底部有“千树华灯”的落光 */
+body::after {
+  content: "";
+  position: fixed;
+  left: 50%;
+  bottom: -24vh;
+  z-index: -1;
+  width: 120vw;
+  height: 52vh;
+  transform: translateX(-50%);
+  pointer-events: none;
+  background: radial-gradient(
+    50% 50% at 50% 50%,
+    var(--moon-glow) 0%,
+    transparent 70%
+  );
+  opacity: 0.5;
+  filter: blur(20px);
 }
 
 button,

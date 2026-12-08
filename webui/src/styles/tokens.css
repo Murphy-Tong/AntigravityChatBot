@@ -1,7 +1,7 @@
 :root {
   --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB",
     "Microsoft YaHei", "Segoe UI", sans-serif;
-  /* 手账气质：标题与品牌名走衬线 */
+  /* 古韵：标题与品牌名走宋体衬线，呼应「青玉案」的灯会夜 */
   --font-serif: "Songti SC", "Noto Serif SC", "Source Han Serif SC", "Songti TC", Georgia,
     "Times New Roman", serif;
   --font-mono: "JetBrains Mono", "SF Mono", "Fira Code", ui-monospace, SFMono-Regular, Menlo,
@@ -42,61 +42,91 @@
   --paper-noise: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='140' height='140' filter='url(%23n)' opacity='0.05'/%3E%3C/svg%3E");
 }
 
+/* =========================================================
+   浅色 = 黄昏灯火：暮色未深、千树华灯初上，暖金流光
+   ========================================================= */
 :root,
 [data-mode="light"] {
   color-scheme: light;
-  --bg: #faf6ec;
-  --bg-2: #f4eee0;
-  --surface: #fffdf6;
-  --surface-2: #f3ecdd;
-  --surface-3: #e9e0cc;
-  --border: #e7dcc7;
-  --border-strong: #d2c5ab;
-  --text: #2a251c;
-  --text-2: #584f41;
-  --text-3: #8a7f6c;
-  /* 苔绿：唯一强调色 */
-  --accent: #6b7a46;
-  --accent-hover: #59683a;
-  --accent-strong: #4f5c33;
-  --accent-fg: #fbf9f1;
-  --accent-soft: rgba(107, 122, 70, 0.12);
-  --success: #5b7a44;
-  --danger: #a6503c;
-  --danger-soft: rgba(166, 80, 60, 0.1);
-  --warn: #a87c22;
-  --overlay: rgba(43, 36, 25, 0.32);
-  --shadow-sheet: 0 18px 48px rgba(72, 58, 36, 0.16), 0 2px 8px rgba(72, 58, 36, 0.06);
-  --shadow-float: 0 8px 22px rgba(72, 58, 36, 0.12);
-  --shadow-lift: 0 3px 10px rgba(72, 58, 36, 0.09);
-  --highlight: #f7f1e3;
+  --bg: #f7edd8;
+  --bg-2: #f1e4c9;
+  --surface: #fffaf0;
+  --surface-2: #f4e8ce;
+  --surface-3: #ebd9b7;
+  --border: #e6d5b2;
+  --border-strong: #d2bb90;
+  --text: #2b2314;
+  --text-2: #5b4a2f;
+  --text-3: #8c7754;
+  /* 灯火金：主强调 */
+  --accent: #bf7a18;
+  --accent-hover: #a8670d;
+  --accent-strong: #8d560d;
+  --accent-fg: #fff8ea;
+  --accent-soft: rgba(191, 122, 24, 0.14);
+  /* 绛红：次强调，灯会的朱色 */
+  --accent-2: #b4462f;
+  --success: #6f853f;
+  --danger: #b4462f;
+  --danger-soft: rgba(180, 70, 47, 0.1);
+  --warn: #b8860f;
+  --overlay: rgba(43, 35, 23, 0.34);
+  --shadow-sheet: 0 18px 48px rgba(96, 68, 24, 0.16), 0 2px 8px rgba(96, 68, 24, 0.06);
+  --shadow-float: 0 8px 22px rgba(96, 68, 24, 0.12);
+  --shadow-lift: 0 3px 10px rgba(96, 68, 24, 0.09);
+  --highlight: #f9f0da;
+  /* 氛围：暮色地平线的暖金余晖（黄昏灯火） */
+  --sky-top: rgba(255, 246, 228, 0);
+  --sky-band: rgba(255, 196, 108, 0.16);
+  --sky-horizon: rgba(232, 150, 52, 0.42);
+  --sky-vignette: rgba(150, 92, 26, 0.1);
+  --moon-glow: rgba(255, 214, 138, 0.6);
+  /* 星火粒子（暖金 + 绛红） */
+  --ember-a: 214, 152, 44;
+  --ember-b: 180, 70, 47;
+  --paper-noise: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='140' height='140' filter='url(%23n)' opacity='0.04'/%3E%3C/svg%3E");
 }
 
+/* =========================================================
+   深色 = 深夜烟花：墨蓝夜空，星雨坠落、灯火阑珊
+   ========================================================= */
 [data-mode="dark"] {
   color-scheme: dark;
-  --bg: #15130f;
-  --bg-2: #1a1712;
-  --surface: #1d1a14;
-  --surface-2: #26221a;
-  --surface-3: #2f2a20;
-  --border: #332d22;
-  --border-strong: #4a4232;
-  --text: #f1e9da;
-  --text-2: #b7ac98;
-  --text-3: #8a7f6c;
-  --accent: #93a463;
-  --accent-hover: #a4b573;
-  --accent-strong: #b3c384;
-  --accent-fg: #14120d;
-  --accent-soft: rgba(147, 164, 99, 0.16);
-  --success: #93ad6f;
-  --danger: #ce7a62;
-  --danger-soft: rgba(206, 122, 98, 0.14);
-  --warn: #cfa24c;
-  --overlay: rgba(0, 0, 0, 0.62);
-  --shadow-sheet: 0 18px 48px rgba(0, 0, 0, 0.6);
-  --shadow-float: 0 8px 22px rgba(0, 0, 0, 0.5);
-  --shadow-lift: 0 3px 10px rgba(0, 0, 0, 0.42);
-  --highlight: #1f1c15;
-  --paper-noise: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='140' height='140' filter='url(%23n)' opacity='0.035'/%3E%3C/svg%3E");
+  --bg: #090d18;
+  --bg-2: #0c1220;
+  --surface: #111a2c;
+  --surface-2: #17233a;
+  --surface-3: #212f4a;
+  --border: #233248;
+  --border-strong: #36486a;
+  --text: #f3ebd8;
+  --text-2: #c3b69b;
+  --text-3: #8a8067;
+  /* 灯火金：夜色里最亮的暖光 */
+  --accent: #f0b429;
+  --accent-hover: #ffc94d;
+  --accent-strong: #ffd884;
+  --accent-fg: #1a1206;
+  --accent-soft: rgba(240, 180, 41, 0.16);
+  /* 绛红：烟火的朱色 */
+  --accent-2: #e06a4e;
+  --success: #8fb36a;
+  --danger: #e06a4e;
+  --danger-soft: rgba(224, 106, 78, 0.15);
+  --warn: #f0b429;
+  --overlay: rgba(2, 4, 10, 0.72);
+  --shadow-sheet: 0 20px 52px rgba(0, 0, 0, 0.62);
+  --shadow-float: 0 8px 24px rgba(0, 0, 0, 0.52);
+  --shadow-lift: 0 3px 10px rgba(0, 0, 0, 0.44);
+  --highlight: #16203a;
+  /* 氛围：深夜烟花——天幕靛蓝、中段幽紫光带、地平线灯海暖光 */
+  --sky-top: rgba(46, 72, 148, 0.34);
+  --sky-band: rgba(96, 74, 168, 0.2);
+  --sky-horizon: rgba(240, 156, 52, 0.24);
+  --sky-vignette: rgba(0, 0, 0, 0.5);
+  --moon-glow: rgba(255, 206, 120, 0.5);
+  /* 星火粒子（暖金 + 绛红） */
+  --ember-a: 240, 180, 41;
+  --ember-b: 224, 106, 78;
+  --paper-noise: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='140' height='140' filter='url(%23n)' opacity='0.03'/%3E%3C/svg%3E");
 }

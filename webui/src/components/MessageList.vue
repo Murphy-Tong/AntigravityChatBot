@@ -65,7 +65,10 @@ defineExpose({ scrollToBottom });
     <div ref="scrollEl" class="messages-scroll" @scroll.passive="onScroll">
       <div class="messages-inner">
         <div v-if="!messages.length && !loading" class="welcome">
-          <Avatar :value="assistantAvatar" :name="assistantName" :size="48" />
+          <div class="welcome-verse">东风夜放花千树 · 更吹落 星如雨</div>
+          <div class="welcome-halo">
+            <Avatar :value="assistantAvatar" :name="assistantName" :size="48" />
+          </div>
           <h2>你好，我是 {{ assistantName }}</h2>
           <p>发送消息、粘贴截图或拖入文件，开始新的对话。</p>
           <div v-if="prompts.length" class="quick-prompts">
@@ -148,14 +151,80 @@ defineExpose({ scrollToBottom });
   text-align: center;
 }
 
+.welcome-verse {
+  margin-bottom: 22px;
+  color: var(--accent-strong);
+  font-family: var(--font-serif);
+  font-size: var(--text-13);
+  font-weight: 600;
+  letter-spacing: 0.32em;
+  opacity: 0.9;
+}
+
+/* 头像月华灯辉：金环光晕 + 呼吸 */
+.welcome-halo {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 92px;
+  height: 92px;
+  border-radius: 50%;
+  background: radial-gradient(circle, var(--moon-glow) 0%, transparent 68%);
+}
+
+.welcome-halo::before {
+  content: "";
+  position: absolute;
+  inset: -14px;
+  border-radius: 50%;
+  border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent);
+  box-shadow: 0 0 26px 6px var(--accent-soft);
+  animation: halo-breathe 4.5s ease-in-out infinite;
+}
+
+.welcome-halo > :deep(.avatar) {
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 55%, transparent),
+    0 6px 20px rgba(var(--ember-a), 0.35);
+}
+
+@keyframes halo-breathe {
+  0%,
+  100% {
+    opacity: 0.55;
+    transform: scale(0.96);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.04);
+  }
+}
+
 .welcome h2 {
-  margin: 18px 0 8px;
-  color: var(--text);
+  margin: 20px 0 8px;
   font-family: var(--font-serif);
   font-size: var(--text-28);
   font-weight: 600;
   letter-spacing: 0.02em;
   line-height: 1.3;
+  /* 金红流光标题：灯火金 → 绛红 → 灯火金 */
+  background: linear-gradient(
+    100deg,
+    var(--accent-strong) 0%,
+    var(--accent-2) 42%,
+    var(--accent) 74%,
+    var(--accent-strong) 100%
+  );
+  background-size: 220% auto;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: title-sheen 7s linear infinite;
+}
+
+@keyframes title-sheen {
+  to {
+    background-position: 220% center;
+  }
 }
 
 .welcome p {
