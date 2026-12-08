@@ -1,7 +1,6 @@
 import argparse
 import asyncio
 import contextlib
-import fcntl
 import logging
 import os
 import signal
@@ -18,9 +17,19 @@ from .channels.weixin_ilink import (
 from .config import GatewayConfig
 from .core.agent_manager import AgentSessionManager
 from .core.gateway import BotGateway
+from .daemon import show_logs, show_status, start_daemon, stop_daemon
 from .wizard import run_setup_wizard
 
 logger = logging.getLogger("bot_gateway")
+
+
+def _configure_stdio_utf8() -> None:
+    """Ensure Windows consoles handle UTF-8 Chinese logs and QR output cleanly."""
+    for stream in (sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, "reconfigure", None)
+        if callable(reconfigure):
+            with contextlib.suppress(Exception):
+                reconfigure(encoding="utf-8", errors="replace")
 
 
 def _configure_logging(log_file: Path) -> None:
@@ -44,18 +53,39 @@ def _configure_logging(log_file: Path) -> None:
 
 @contextlib.contextmanager
 def _single_instance_lock(lock_path: Path):
-    """Ensure only one gateway process runs per data_dir to protect iLink long-polling."""
+    """Cross-platform exclusive file lock to prevent duplicate gateway instances."""
     lock_path.parent.mkdir(parents=True, exist_ok=True)
     fp = lock_path.open("a+", encoding="utf-8")
+    locked_win = False
     try:
-        try:
-            fcntl.flock(fp.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError as exc:
+        if sys.platform == "win32":
+            import msvcrt
+
             fp.seek(0)
-            existing_pid = fp.read().strip() or "unknown"
-            raise RuntimeError(
-                f"网关已在运行中 (PID={existing_pid})，请勿重复启动以免微信长轮询冲突。"
-            ) from exc
+            if not fp.read(1):
+                fp.write(" ")
+                fp.flush()
+            fp.seek(0)
+            try:
+                msvcrt.locking(fp.fileno(), msvcrt.LK_NBLCK, 1)
+                locked_win = True
+            except OSError as exc:
+                fp.seek(0)
+                existing_pid = fp.read().strip() or "unknown"
+                raise RuntimeError(
+                    f"网关已在运行中 (PID={existing_pid})，请勿重复启动以免微信长轮询冲突。"
+                ) from exc
+        else:
+            import fcntl
+
+            try:
+                fcntl.flock(fp.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError as exc:
+                fp.seek(0)
+                existing_pid = fp.read().strip() or "unknown"
+                raise RuntimeError(
+                    f"网关已在运行中 (PID={existing_pid})，请勿重复启动以免微信长轮询冲突。"
+                ) from exc
 
         fp.seek(0)
         fp.truncate()
@@ -63,8 +93,18 @@ def _single_instance_lock(lock_path: Path):
         fp.flush()
         yield
     finally:
-        with contextlib.suppress(Exception):
-            fcntl.flock(fp.fileno(), fcntl.LOCK_UN)
+        if sys.platform == "win32":
+            if locked_win:
+                import msvcrt
+
+                with contextlib.suppress(Exception):
+                    fp.seek(0)
+                    msvcrt.locking(fp.fileno(), msvcrt.LK_UNLCK, 1)
+        else:
+            import fcntl
+
+            with contextlib.suppress(Exception):
+                fcntl.flock(fp.fileno(), fcntl.LOCK_UN)
         fp.close()
 
 
@@ -152,7 +192,27 @@ async def _run_gateway(cfg: GatewayConfig) -> None:
 
 
 def main() -> None:
+    _configure_stdio_utf8()
+
     parser = argparse.ArgumentParser(description="Antigravity Multi-Platform Bot Gateway")
+    parser.add_argument(
+        "action",
+        nargs="?",
+        choices=["start", "stop", "restart", "status", "logs"],
+        help="Optional daemon management command",
+    )
+    parser.add_argument(
+        "-d",
+        "--daemon",
+        action="store_true",
+        help="Start gateway in background daemon mode",
+    )
+    parser.add_argument(
+        "-f",
+        "--follow",
+        action="store_true",
+        help="Follow log output when running `logs`",
+    )
     parser.add_argument(
         "--env",
         type=Path,
@@ -171,13 +231,32 @@ def main() -> None:
     )
     args = parser.parse_args()
 
+    cfg_preview = GatewayConfig.from_env(args.env)
+    data_dir = cfg_preview.data_dir
+
+    if args.action == "stop":
+        stop_daemon(data_dir)
+        return
+    if args.action == "status":
+        show_status(data_dir)
+        return
+    if args.action == "logs":
+        show_logs(data_dir, follow=args.follow)
+        return
+    if args.action == "restart":
+        stop_daemon(data_dir)
+        start_daemon(args.env, data_dir)
+        return
+    if args.action == "start" or args.daemon:
+        start_daemon(args.env, data_dir)
+        return
+
     if args.weixin_login:
-        cfg = GatewayConfig.from_env(args.env)
-        asyncio.run(interactive_weixin_login(cfg.weixin_cred_file, cfg.weixin_base_url))
+        asyncio.run(interactive_weixin_login(cfg_preview.weixin_cred_file, cfg_preview.weixin_base_url))
         return
 
     if args.setup or not args.env.is_file():
-        asyncio.run(run_setup_wizard(args.env))
+        asyncio.run(run_setup_wizard(args.env, data_dir=data_dir))
 
     cfg = GatewayConfig.from_env(args.env, override=True)
     _configure_logging(cfg.data_dir / "gateway.log")
@@ -188,6 +267,8 @@ def main() -> None:
     except RuntimeError as exc:
         logger.error("%s", exc)
         sys.exit(1)
+    except KeyboardInterrupt:
+        logger.info("Gateway stopped by user.")
 
 
 if __name__ == "__main__":

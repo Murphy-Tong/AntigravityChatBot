@@ -46,13 +46,20 @@ class SessionPreferences:
 
 
 def resolve_agy_binary(agy_bin: str = "agy") -> str | None:
-    """Locate the Antigravity CLI binary in PATH or ~/.local/bin."""
+    """Locate the Antigravity CLI binary across macOS, Linux, and Windows."""
     found = shutil.which(agy_bin)
     if found:
         return found
-    candidate = Path.home() / ".local" / "bin" / agy_bin
-    if candidate.is_file() and os.access(candidate, os.X_OK):
-        return str(candidate)
+
+    candidates = [agy_bin]
+    if os.name == "nt":
+        candidates = [f"{agy_bin}.exe", f"{agy_bin}.cmd", f"{agy_bin}.bat", agy_bin]
+
+    local_bin = Path.home() / ".local" / "bin"
+    for name in candidates:
+        candidate = local_bin / name
+        if candidate.is_file() and (os.name == "nt" or os.access(candidate, os.X_OK)):
+            return str(candidate)
     return None
 
 

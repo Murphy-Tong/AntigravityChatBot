@@ -29,13 +29,16 @@ bot_gateway/
 
 ---
 
-## 快速开始（一键引导）
+## 快速开始（一键引导，支持 macOS / Linux / Windows）
 
-直接运行根目录的总入口脚本即可：
-
-```bash
-./start_bot.sh
-```
+- **macOS / Linux**：
+  ```bash
+  ./start_bot.sh
+  ```
+- **Windows（CMD / PowerShell）**：
+  ```bat
+  start_bot.bat
+  ```
 
 脚本会自动完成以下全部流程：
 1. 检查 Python 3.11+ 并自动创建虚拟环境 `bot_gateway/.venv`、安装所需依赖。
@@ -43,16 +46,16 @@ bot_gateway/
    - 选择启用的渠道（微信 ClawBot / Telegram）并扫码登录、自动填入白名单；
    - 选择后端模式：**`agy` CLI**（推荐，直接复用本机 Google 账号 OAuth 订阅额度，**无需 `GEMINI_API_KEY`**）或 **Python SDK**（需 `GEMINI_API_KEY` / Vertex AI）；
    - 选择默认模型、工作区目录和权限模式，自动生成 `bot_gateway/.env`。
-3. 引导完成后直接启动网关；后续再次运行 `./start_bot.sh` 会跳过向导直接启动。
+3. 引导完成后直接启动网关；后续再次运行脚本会跳过向导直接启动。
 
-常用参数与后台管理：
-- `./start_bot.sh start`（或 `-d` / `--daemon`）：**后台守护启动**（不占用终端）
-- `./start_bot.sh stop`：停止后台网关
-- `./start_bot.sh restart`：后台重启网关
-- `./start_bot.sh status`：查看运行状态与 PID
-- `./start_bot.sh logs`（或 `logs -f`）：查看最近日志 / 实时跟踪日志
-- `./start_bot.sh --setup`：重新运行配置引导向导
-- `./start_bot.sh --weixin-login`：仅重新扫码更新微信凭据
+常用参数与后台管理（macOS/Linux 用 `./start_bot.sh`，Windows 用 `start_bot.bat`）：
+- `start`（或 `-d` / `--daemon`）：**后台守护启动**（不占用终端）
+- `stop`：停止后台网关
+- `restart`：后台重启网关
+- `status`：查看运行状态与 PID
+- `logs`（或 `logs -f`）：查看最近日志 / 实时跟踪日志
+- `--setup`：重新运行配置引导向导
+- `--weixin-login`：仅重新扫码更新微信凭据
 
 ### 内置聊天命令
 - `/new`（或 `/reset`）：新建对话，清空当前上下文（保留已选模型与权限）
