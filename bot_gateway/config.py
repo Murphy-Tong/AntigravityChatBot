@@ -51,6 +51,7 @@ class GatewayConfig:
     enable_capabilities: bool
     allow_mode_switch: bool
     session_ttl_seconds: int
+    chat_timeout_seconds: int
     allow_all: bool
 
     # Weixin (iLink / ClawBot)
@@ -98,6 +99,7 @@ class GatewayConfig:
             enable_capabilities=_env_bool("AGENT_ENABLE_CAPABILITIES", default=False),
             allow_mode_switch=_env_bool("AGENT_ALLOW_MODE_SWITCH", default=False),
             session_ttl_seconds=int(os.getenv("AGENT_SESSION_TTL", "3600")),
+            chat_timeout_seconds=int(os.getenv("AGENT_CHAT_TIMEOUT", "300")),
             allow_all=_env_bool("BOT_ALLOW_ALL", default=False),
             enable_weixin=_env_bool("ENABLE_WEIXIN", default=True),
             weixin_cred_file=Path(

@@ -50,11 +50,14 @@ class BotGateway:
         self._idle_cleanup_interval = idle_cleanup_interval
         self._channels: dict[str, BaseChannel] = {}
         self._cleanup_task: asyncio.Task[None] | None = None
+        self._active_chat_tasks: dict[tuple[str, str], asyncio.Task[str]] = {}
         self._commands: dict[str, CommandHandler] = {
             "/help": self._cmd_help,
             "/start": self._cmd_help,
             "/new": self._cmd_new,
             "/reset": self._cmd_new,
+            "/stop": self._cmd_stop,
+            "/cancel": self._cmd_stop,
             "/model": self._cmd_model,
             "/mode": self._cmd_mode,
             "/ws": self._cmd_workspace,
@@ -93,7 +96,8 @@ class BotGateway:
                 msg.platform,
                 msg.user_id,
             )
-            await channel.send_text(
+            await self._send_text_with_retry(
+                channel,
                 msg.chat_id,
                 f"未授权访问。如需使用，请将你的 user_id (`{msg.user_id}`) 加入白名单。",
             )
@@ -104,13 +108,31 @@ class BotGateway:
             if handled:
                 return
 
+        if self._agent_manager.is_busy(msg.platform, msg.chat_id):
+            await self._send_text_with_retry(
+                channel,
+                msg.chat_id,
+                "上一条请求仍在处理中，你的消息已加入排队（可发送 /stop 中断当前任务）。",
+            )
+
+        session_key = (msg.platform, msg.chat_id)
         typing_task = asyncio.create_task(self._typing_loop(channel, msg.chat_id))
+        chat_task = asyncio.create_task(
+            self._agent_manager.chat(msg.platform, msg.chat_id, text)
+        )
+        self._active_chat_tasks[session_key] = chat_task
         try:
-            reply = await self._agent_manager.chat(msg.platform, msg.chat_id, text)
+            reply = await chat_task
+        except asyncio.CancelledError:
+            reply = "当前任务已中断。"
+        except asyncio.TimeoutError:
+            reply = "请求处理超时，已自动重置当前会话连接，请重试或简化任务。"
         except Exception as exc:
             logger.exception("Agent failed for %s/%s", msg.platform, msg.chat_id)
             reply = f"处理请求时出错：{exc}"
         finally:
+            if self._active_chat_tasks.get(session_key) is chat_task:
+                self._active_chat_tasks.pop(session_key, None)
             typing_task.cancel()
             with contextlib.suppress(asyncio.CancelledError):
                 await typing_task
@@ -119,7 +141,7 @@ class BotGateway:
             reply = "（无文本输出）"
 
         for chunk in split_text(reply, channel.max_message_length):
-            await channel.send_text(msg.chat_id, chunk)
+            await self._send_text_with_retry(channel, msg.chat_id, chunk)
 
     async def _handle_command(
         self, channel: BaseChannel, msg: IncomingMessage, text: str
@@ -143,6 +165,7 @@ class BotGateway:
         help_text = (
             "Antigravity Bot 可用命令：\n"
             "/new (或 /reset) - 新建对话，清空当前上下文\n"
+            "/stop (或 /cancel) - 中断当前正在执行的任务\n"
             "/model [模型名] - 查看或切换模型（如 /model gemini-4-hydrogen）\n"
             "/mode [ro|rw] - 查看或切换权限模式（只读 / 读写命令执行）\n"
             "/ws [路径] - 查看或切换工作区目录\n"
@@ -160,10 +183,43 @@ class BotGateway:
         existed = await self._agent_manager.reset_session(msg.platform, msg.chat_id)
         info = self._agent_manager.get_session_status(msg.platform, msg.chat_id)
         prefix = "已开启新会话（旧上下文已清空）。" if existed else "已准备好新会话。"
-        await channel.send_text(
+        await self._send_text_with_retry(
+            channel,
             msg.chat_id,
             f"{prefix}\n当前模型：{info['model']}",
         )
+
+    async def _cmd_stop(
+        self, channel: BaseChannel, msg: IncomingMessage, _arg: str
+    ) -> None:
+        task = self._active_chat_tasks.get((msg.platform, msg.chat_id))
+        if task is not None and not task.done():
+            task.cancel()
+            await self._send_text_with_retry(channel, msg.chat_id, "正在中断当前任务...")
+            return
+        await self._send_text_with_retry(channel, msg.chat_id, "当前没有正在执行的任务。")
+
+    async def _send_text_with_retry(
+        self,
+        channel: BaseChannel,
+        chat_id: str,
+        text: str,
+        retries: int = 3,
+    ) -> None:
+        for attempt in range(1, retries + 1):
+            try:
+                await channel.send_text(chat_id, text)
+                return
+            except Exception:
+                if attempt >= retries:
+                    logger.exception(
+                        "Failed to send message via %s to %s after %d attempts",
+                        channel.name,
+                        chat_id,
+                        retries,
+                    )
+                    raise
+                await asyncio.sleep(attempt)
 
     async def _cmd_model(
         self, channel: BaseChannel, msg: IncomingMessage, arg: str

@@ -126,6 +126,8 @@ class WeixinIlinkChannel(BaseChannel):
         self._state_file = state_file
         self._base_url = base_url
         self._client: Any = None
+        self._runner_task: asyncio.Task[Any] | None = None
+        self._stopping = False
 
     async def start(self, on_message: MessageHandler) -> None:
         from weixin_ilink_client import (  # type: ignore[import-not-found]
@@ -157,17 +159,25 @@ class WeixinIlinkChannel(BaseChannel):
             )
             self._spawn_dispatch(on_message, incoming)
 
+        self._stopping = False
+        self._runner_task = asyncio.current_task()
         logger.info("Starting Weixin iLink channel (account_id=%s)...", self._account_id)
         async with AsyncWeixinIlinkClient(credentials, state_store=state_store) as client:
             self._client = client
             try:
                 await client.run(_handle)
             except asyncio.CancelledError:
-                logger.info("Weixin iLink channel cancelled.")
+                logger.info("Weixin iLink channel stopped.")
+                if not self._stopping:
+                    raise
             finally:
                 self._client = None
+                self._runner_task = None
 
     async def stop(self) -> None:
+        self._stopping = True
+        if self._runner_task is not None and not self._runner_task.done():
+            self._runner_task.cancel()
         await self._cancel_pending_tasks()
 
     async def send_text(self, chat_id: str, text: str) -> None:

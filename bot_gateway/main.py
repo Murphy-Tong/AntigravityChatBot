@@ -1,7 +1,12 @@
 import argparse
 import asyncio
+import contextlib
+import fcntl
 import logging
+import os
 import signal
+import sys
+from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
 from .channels.telegram import TelegramChannel
@@ -15,11 +20,52 @@ from .core.agent_manager import AgentSessionManager
 from .core.gateway import BotGateway
 from .wizard import run_setup_wizard
 
-logging.basicConfig(
-    level=logging.INFO,
-    format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
-)
 logger = logging.getLogger("bot_gateway")
+
+
+def _configure_logging(log_file: Path) -> None:
+    log_file.parent.mkdir(parents=True, exist_ok=True)
+    formatter = logging.Formatter("%(asctime)s [%(levelname)s] %(name)s: %(message)s")
+
+    root_logger = logging.getLogger()
+    root_logger.setLevel(logging.INFO)
+    root_logger.handlers.clear()
+
+    stream_handler = logging.StreamHandler()
+    stream_handler.setFormatter(formatter)
+    root_logger.addHandler(stream_handler)
+
+    file_handler = RotatingFileHandler(
+        log_file, maxBytes=5 * 1024 * 1024, backupCount=3, encoding="utf-8"
+    )
+    file_handler.setFormatter(formatter)
+    root_logger.addHandler(file_handler)
+
+
+@contextlib.contextmanager
+def _single_instance_lock(lock_path: Path):
+    """Ensure only one gateway process runs per data_dir to protect iLink long-polling."""
+    lock_path.parent.mkdir(parents=True, exist_ok=True)
+    fp = lock_path.open("a+", encoding="utf-8")
+    try:
+        try:
+            fcntl.flock(fp.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError as exc:
+            fp.seek(0)
+            existing_pid = fp.read().strip() or "unknown"
+            raise RuntimeError(
+                f"网关已在运行中 (PID={existing_pid})，请勿重复启动以免微信长轮询冲突。"
+            ) from exc
+
+        fp.seek(0)
+        fp.truncate()
+        fp.write(str(os.getpid()))
+        fp.flush()
+        yield
+    finally:
+        with contextlib.suppress(Exception):
+            fcntl.flock(fp.fileno(), fcntl.LOCK_UN)
+        fp.close()
 
 
 def _build_weixin_channel(cfg: GatewayConfig) -> WeixinIlinkChannel:
@@ -56,6 +102,7 @@ async def _run_gateway(cfg: GatewayConfig) -> None:
         enable_capabilities=cfg.enable_capabilities,
         allow_mode_switch=cfg.allow_mode_switch,
         session_ttl_seconds=cfg.session_ttl_seconds,
+        chat_timeout_seconds=cfg.chat_timeout_seconds,
         save_dir=cfg.save_dir,
         app_data_dir=cfg.app_data_dir,
         state_file=cfg.session_state_file,
@@ -123,7 +170,14 @@ def main() -> None:
         asyncio.run(run_setup_wizard(args.env))
 
     cfg = GatewayConfig.from_env(args.env, override=True)
-    asyncio.run(_run_gateway(cfg))
+    _configure_logging(cfg.data_dir / "gateway.log")
+
+    try:
+        with _single_instance_lock(cfg.data_dir / "gateway.lock"):
+            asyncio.run(_run_gateway(cfg))
+    except RuntimeError as exc:
+        logger.error("%s", exc)
+        sys.exit(1)
 
 
 if __name__ == "__main__":

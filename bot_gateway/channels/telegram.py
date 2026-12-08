@@ -46,6 +46,7 @@ class TelegramChannel(BaseChannel):
             )
             self._spawn_dispatch(on_message, incoming)
 
+        self._stop_event.clear()
         self._app = Application.builder().token(self._bot_token).build()
         # Handle both normal text messages and slash commands (/help, /reset, etc.)
         self._app.add_handler(TgMessageHandler(filters.TEXT, _on_tg_message))
@@ -58,7 +59,13 @@ class TelegramChannel(BaseChannel):
         await self._app.updater.start_polling(drop_pending_updates=True)
 
         try:
-            await self._stop_event.wait()
+            while not self._stop_event.is_set():
+                if self._app.updater and not self._app.updater.running:
+                    raise RuntimeError("Telegram polling stopped unexpectedly.")
+                try:
+                    await asyncio.wait_for(self._stop_event.wait(), timeout=5.0)
+                except asyncio.TimeoutError:
+                    continue
         finally:
             await self._shutdown_app()
 

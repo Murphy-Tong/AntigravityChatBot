@@ -42,6 +42,7 @@ class AgentSessionManager:
         enable_capabilities: bool = False,
         allow_mode_switch: bool = False,
         session_ttl_seconds: int = 3600,
+        chat_timeout_seconds: int = 300,
         save_dir: Path | None = None,
         app_data_dir: Path | None = None,
         state_file: Path | None = None,
@@ -52,6 +53,7 @@ class AgentSessionManager:
         self._default_capabilities = enable_capabilities
         self._allow_mode_switch = allow_mode_switch
         self._session_ttl_seconds = session_ttl_seconds
+        self._chat_timeout_seconds = chat_timeout_seconds
         self._save_dir = save_dir.resolve() if save_dir is not None else None
         self._app_data_dir = app_data_dir.resolve() if app_data_dir is not None else None
         self._state_file = state_file.resolve() if state_file is not None else None
@@ -214,6 +216,11 @@ class AgentSessionManager:
             prefs.conversation_id = conv_id
             self._save_state()
 
+    def is_busy(self, platform: str, chat_id: str) -> bool:
+        """Return True if the specified chat currently has an in-flight turn."""
+        lock = self._locks.get((platform, chat_id))
+        return lock is not None and lock.locked()
+
     async def chat(self, platform: str, chat_id: str, prompt: str) -> str:
         """Send a prompt to the session's Agent and return the complete response text."""
         key: SessionKey = (platform, chat_id)
@@ -222,13 +229,23 @@ class AgentSessionManager:
         async with lock:
             agent = await self._get_or_create_agent(key)
             self._last_active[key] = time.monotonic()
-            try:
+
+            async def _run_turn() -> str:
                 response = await agent.chat(prompt)
                 chunks: list[str] = []
                 async for token in response:
                     chunks.append(token)
-            except Exception:
-                # Evict broken Agent instance so the next message spawns cleanly
+                return "".join(chunks).strip()
+
+            try:
+                if self._chat_timeout_seconds > 0:
+                    result = await asyncio.wait_for(
+                        _run_turn(), timeout=self._chat_timeout_seconds
+                    )
+                else:
+                    result = await _run_turn()
+            except (Exception, asyncio.CancelledError):
+                # Evict broken/cancelled Agent instance so the next message spawns cleanly
                 broken = self._sessions.pop(key, None)
                 self._last_active.pop(key, None)
                 await self._safe_exit(key, broken)
@@ -236,7 +253,7 @@ class AgentSessionManager:
 
             self._sync_conversation_id(key, agent)
             self._last_active[key] = time.monotonic()
-            return "".join(chunks).strip()
+            return result
 
     async def reset_session(self, platform: str, chat_id: str) -> bool:
         """Close the active Agent and clear saved conversation_id to start fresh."""
