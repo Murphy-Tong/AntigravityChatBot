@@ -19,7 +19,7 @@ telegram = ["python-telegram-bot>=21.0"]
 sdk = ["google-antigravity"]
 
 [project.scripts]
-antbot = "bot_gateway.main:main"
+agybot = "bot_gateway.main:main"
 
 [tool.setuptools.packages.find]
 include = ["bot_gateway*"]

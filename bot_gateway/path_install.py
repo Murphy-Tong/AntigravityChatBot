@@ -128,25 +128,27 @@ def _windows_update_user_path(bin_dir: Path, add: bool) -> bool:
 
 
 def install_to_path(root_dir: Path | None = None) -> Path:
-    """Install the global `antbot` command wrapper and ensure its bin dir is in PATH."""
+    """Install the global `agybot` command wrapper and ensure its bin dir is in PATH."""
     project_root = (root_dir or Path.cwd()).resolve()
 
     if sys.platform == "win32":
         bin_dir = windows_bin_dir()
         bin_dir.mkdir(parents=True, exist_ok=True)
-        wrapper = bin_dir / "antbot.cmd"
+        (bin_dir / "antbot.cmd").unlink(missing_ok=True)
+        wrapper = bin_dir / "agybot.cmd"
         wrapper.write_text(render_windows_wrapper(project_root), encoding="utf-8")
         changed = _windows_update_user_path(bin_dir, add=True)
         print(f"已安装全局命令: {wrapper}")
         if changed:
-            print(f"已将 {bin_dir} 添加到当前用户 PATH（重开终端后可直接运行 `antbot`）。")
+            print(f"已将 {bin_dir} 添加到当前用户 PATH（重开终端后可直接运行 `agybot`）。")
         else:
-            print(f"{bin_dir} 已在 PATH 中，可直接使用 `antbot`。")
+            print(f"{bin_dir} 已在 PATH 中，可直接使用 `agybot`。")
         return wrapper
 
     bin_dir = posix_bin_dir()
     bin_dir.mkdir(parents=True, exist_ok=True)
-    wrapper = bin_dir / "antbot"
+    (bin_dir / "antbot").unlink(missing_ok=True)
+    wrapper = bin_dir / "agybot"
     wrapper.write_text(render_posix_wrapper(project_root), encoding="utf-8")
     wrapper.chmod(0o755)
     print(f"已安装全局命令: {wrapper}")
@@ -160,32 +162,34 @@ def install_to_path(root_dir: Path | None = None) -> Path:
             print(f"已将 ~/.local/bin 写入 {rc_path}，请执行以下命令或重开终端生效：")
             print(f"  source {rc_path}")
         else:
-            print(f"~/.local/bin 已配置在 {rc_path} 中，重开终端后即可使用 `antbot`。")
+            print(f"~/.local/bin 已配置在 {rc_path} 中，重开终端后即可使用 `agybot`。")
     else:
-        print("可在任意目录直接运行 `antbot`（例如 `antbot status`）。")
+        print("可在任意目录直接运行 `agybot`（例如 `agybot status`）。")
     return wrapper
 
 
 def uninstall_from_path() -> None:
-    """Remove the `antbot` wrapper and clean up any managed PATH entry."""
+    """Remove the `agybot` wrapper and clean up any managed PATH entry."""
     if sys.platform == "win32":
         bin_dir = windows_bin_dir()
-        wrapper = bin_dir / "antbot.cmd"
+        wrapper = bin_dir / "agybot.cmd"
+        (bin_dir / "antbot.cmd").unlink(missing_ok=True)
         if wrapper.is_file():
             wrapper.unlink()
             print(f"已移除命令包装脚本: {wrapper}")
         else:
-            print("未发现已安装的 antbot.cmd。")
+            print("未发现已安装的 agybot.cmd。")
         if _windows_update_user_path(bin_dir, add=False):
             print(f"已从用户 PATH 移除: {bin_dir}")
         return
 
-    wrapper = posix_bin_dir() / "antbot"
+    wrapper = posix_bin_dir() / "agybot"
+    (posix_bin_dir() / "antbot").unlink(missing_ok=True)
     if wrapper.is_file() or wrapper.is_symlink():
         wrapper.unlink()
         print(f"已移除命令包装脚本: {wrapper}")
     else:
-        print("未发现已安装的 antbot 命令。")
+        print("未发现已安装的 agybot 命令。")
 
     rc_path = _detect_shell_rc()
     if rc_path.is_file():
@@ -197,15 +201,15 @@ def uninstall_from_path() -> None:
 
 
 def path_status() -> None:
-    """Show whether `antbot` is registered and reachable in PATH."""
+    """Show whether `agybot` is registered and reachable in PATH."""
     if sys.platform == "win32":
-        wrapper = windows_bin_dir() / "antbot.cmd"
-        which_path = shutil.which("antbot")
+        wrapper = windows_bin_dir() / "agybot.cmd"
+        which_path = shutil.which("agybot")
         print(f"包装脚本: {wrapper} ({'存在' if wrapper.is_file() else '未安装'})")
         print(f"PATH 查找结果: {which_path or '未在当前 PATH 中找到'}")
         return
 
-    wrapper = posix_bin_dir() / "antbot"
-    which_path = shutil.which("antbot")
+    wrapper = posix_bin_dir() / "agybot"
+    which_path = shutil.which("agybot")
     print(f"包装脚本: {wrapper} ({'存在' if wrapper.is_file() else '未安装'})")
     print(f"PATH 查找结果: {which_path or '未在当前 PATH 中找到（若刚安装请先 source ~/.zshrc 或重开终端）'}")

@@ -200,7 +200,7 @@ def main() -> None:
     _configure_stdio_utf8()
 
     parser = argparse.ArgumentParser(
-        prog="antbot",
+        prog="agybot",
         description="AntigravityChatBot — 高可用多平台 AI 网关 (微信 & Telegram)",
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog=(

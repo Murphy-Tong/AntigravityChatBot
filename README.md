@@ -31,7 +31,7 @@
 
 首次运行会自动创建虚拟环境、安装依赖并进入**交互式引导向导**（选择通道、微信扫码自动填白名单、选择 `agy` CLI 或 SDK、设置默认模型与工作区）。
 
-### 命令行工具（macOS/Linux 用 `./start_bot.sh`，Windows 用 `start_bot.bat`，或 `pip install -e .` 后直接用 `antbot`）
+### 命令行工具（macOS/Linux 用 `./start_bot.sh`，Windows 用 `start_bot.bat`，或 `pip install -e .` / `path install` 后直接用 `agybot`）
 
 ```bash
 ./start_bot.sh start           # 后台守护启动（-d / --daemon）
@@ -45,7 +45,7 @@
 ./start_bot.sh setup           # 运行交互式配置向导
 ./start_bot.sh login [平台]    # 登录/配置平台凭据（weixin / telegram）
 ./start_bot.sh autostart enable  # 开启开机自启（disable 关闭 / status 查看）
-./start_bot.sh path install      # 注册全局 `antbot` 命令到 PATH（uninstall 卸载 / status 查看）
+./start_bot.sh path install      # 注册全局 `agybot` 命令到 PATH（uninstall 卸载 / status 查看）
 ./start_bot.sh test              # 运行全部单元测试
 ./start_bot.sh --version       # 查看版本
 ```
