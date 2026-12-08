@@ -1,3 +1,4 @@
+import asyncio
 import json
 import tempfile
 import unittest
@@ -341,6 +342,92 @@ class TestWebUI(unittest.TestCase):
             # 改模式后 shell 立刻跟着变，不能缓存住旧值
             client.post("/api/profile", json={"mode": "light"})
             self.assertIn('data-pref-mode="light"', client.get("/").text)
+
+    def test_client_disconnect_keeps_agent_running(self) -> None:
+        """手机会锁屏/切后台断开长连接，此时后台任务必须继续跑完并落库。"""
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            env_file = tmp_path / ".env"
+            env_file.write_text(
+                "AGENT_BACKEND=cli\n" f"BOT_DATA_DIR={tmp_path}\n",
+                encoding="utf-8",
+            )
+            cfg = GatewayConfig.from_env(env_file, override=True)
+            mgr = AgentSessionManager(
+                backend=cfg.backend,
+                permission_mode=cfg.permission_mode,
+                state_file=cfg.session_state_file,
+            )
+
+            async def slow_chat(
+                platform: str,
+                chat_id: str,
+                prompt: str,
+                attachments: tuple = (),
+                on_progress=None,
+            ) -> str:
+                # 比客户端断连更慢，确保断连发生在完成之前
+                await asyncio.sleep(0.5)
+                if on_progress is not None:
+                    await on_progress("", "正在生成")
+                await asyncio.sleep(0.2)
+                return f"回复:{prompt}"
+
+            mgr.chat = slow_chat  # type: ignore[method-assign]
+
+            dist_dir = tmp_path / "dist"
+            dist_dir.mkdir()
+            (dist_dir / "index.html").write_text("<html><body>OK</body></html>", encoding="utf-8")
+
+            app = create_webui_app(
+                cfg=cfg, agent_manager=mgr, env_file=env_file, dist_dir=dist_dir
+            )
+            chat_id = TestClient(app).post("/api/chats", json={"title": "断连"}).json()["chat"][
+                "chat_id"
+            ]
+
+            body = json.dumps({"chat_id": chat_id, "prompt": "还在吗"}).encode()
+            scope = {
+                "type": "http",
+                "asgi": {"version": "3.0"},
+                "http_version": "1.1",
+                "method": "POST",
+                "scheme": "http",
+                "path": "/api/chat/stream",
+                "raw_path": b"/api/chat/stream",
+                "query_string": b"",
+                "root_path": "",
+                "headers": [(b"content-type", b"application/json")],
+                "client": ("127.0.0.1", 54321),
+                "server": ("127.0.0.1", 80),
+            }
+
+            async def scenario() -> None:
+                delivered = False
+
+                async def receive():
+                    nonlocal delivered
+                    if not delivered:
+                        delivered = True
+                        return {"type": "http.request", "body": body, "more_body": False}
+                    await asyncio.sleep(0.05)
+                    return {"type": "http.disconnect"}
+
+                async def send(message):
+                    return None
+
+                await app(scope, receive, send)
+                # 客户端已断开，任务应在后台继续跑完
+                await asyncio.sleep(1.2)
+
+            asyncio.run(asyncio.wait_for(scenario(), timeout=10))
+
+            stored = json.loads((tmp_path / "webui_chats.json").read_text(encoding="utf-8"))
+            roles = [m["role"] for m in stored["chats"][chat_id]["messages"]]
+            self.assertEqual(roles, ["user", "assistant"])
+            self.assertEqual(
+                stored["chats"][chat_id]["messages"][1]["content"], "回复:还在吗"
+            )
 
 
 if __name__ == "__main__":

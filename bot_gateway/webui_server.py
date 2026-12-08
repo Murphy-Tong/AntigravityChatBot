@@ -530,6 +530,15 @@ def create_webui_app(
         body = await request.json()
         prompt = str(body.get("prompt") or "").strip()
         chat_id = str(body.get("chat_id") or "webui").strip() or "webui"
+        started_at = time.monotonic()
+        client_host = request.client.host if request.client else "?"
+        logger.info(
+            "[stream] %s enter from=%s prompt=%r ua=%r",
+            chat_id,
+            client_host,
+            prompt[:40],
+            request.headers.get("user-agent", "")[:60],
+        )
         attachment_ids = body.get("attachment_ids") or []
         attachments = tuple(
             served_files[fid]
@@ -561,8 +570,17 @@ def create_webui_app(
         )
 
         queue: asyncio.Queue[dict[str, Any] | None] = asyncio.Queue()
+        progress_count = 0
 
         async def _on_progress(accumulated: str, status_note: str) -> None:
+            nonlocal progress_count
+            progress_count += 1
+            if progress_count == 1:
+                logger.info(
+                    "[stream] %s first chunk after %.1fs",
+                    chat_id,
+                    time.monotonic() - started_at,
+                )
             await queue.put(
                 {
                     "event": "chunk",
@@ -615,6 +633,11 @@ def create_webui_app(
                 )
                 return reply
             except asyncio.CancelledError:
+                logger.warning(
+                    "[stream] %s cancelled after %.1fs",
+                    chat_id,
+                    time.monotonic() - started_at,
+                )
                 await queue.put(
                     {
                         "event": "error",
@@ -623,6 +646,11 @@ def create_webui_app(
                 )
                 raise
             except Exception as exc:
+                logger.exception(
+                    "[stream] %s agent failed after %.1fs",
+                    chat_id,
+                    time.monotonic() - started_at,
+                )
                 await queue.put(
                     {
                         "event": "error",
@@ -637,18 +665,45 @@ def create_webui_app(
         task = asyncio.create_task(_run())
         active_web_tasks[chat_id] = task
 
+        # 立刻推一帧，别让 Safari 干等 10+ 秒首字节（手机网络容易判空闲）
+        await queue.put(
+            {
+                "event": "chunk",
+                "data": json.dumps(
+                    {"text": "", "note": "正在思考…"}, ensure_ascii=False
+                ),
+            }
+        )
+
         async def _event_gen():
+            sent = 0
             try:
                 while True:
                     item = await queue.get()
                     if item is None:
+                        logger.info(
+                            "[stream] %s finished events=%d elapsed=%.1fs",
+                            chat_id,
+                            sent,
+                            time.monotonic() - started_at,
+                        )
                         break
+                    sent += 1
                     yield item
             finally:
+                # 客户端断开（锁屏、切后台、Wi-Fi 抖动、Safari 长连接超时）时，
+                # agent 任务继续跑完并落库，用户重新进入会话即可看到完整回复，
+                # 而不是只剩一条孤立的用户消息。主动点“停止”才走 /api/chat/stop。
                 if not task.done():
-                    task.cancel()
+                    logger.warning(
+                        "[stream] %s client closed after %.1fs events=%d (task keeps running)",
+                        chat_id,
+                        time.monotonic() - started_at,
+                        sent,
+                    )
 
-        return EventSourceResponse(_event_gen())
+        # ping=5：首字节可能晚到十几秒，缩短心跳让移动网络/代理不易误判断线
+        return EventSourceResponse(_event_gen(), ping=5)
 
     async def api_chat_stop(request: Request) -> Response:
         if not _is_authorized(request):
@@ -912,6 +967,7 @@ async def serve_webui(
         app,
         host=cfg.webui_host,
         port=cfg.webui_port,
+        # 访问日志会被日志面板自己的轮询刷屏；排障靠 [stream] 埋点（走 root logger）。
         log_level="warning",
         access_log=False,
     )
