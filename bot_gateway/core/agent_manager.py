@@ -54,14 +54,18 @@ def resolve_agy_binary(agy_bin: str = "agy") -> str | None:
         return found
 
     candidates = [agy_bin]
+    search_dirs = [Path.home() / ".local" / "bin"]
     if os.name == "nt":
         candidates = [f"{agy_bin}.exe", f"{agy_bin}.cmd", f"{agy_bin}.bat", agy_bin]
+        local_appdata = os.getenv("LOCALAPPDATA")
+        if local_appdata:
+            search_dirs.append(Path(local_appdata) / "agy" / "bin")
 
-    local_bin = Path.home() / ".local" / "bin"
-    for name in candidates:
-        candidate = local_bin / name
-        if candidate.is_file() and (os.name == "nt" or os.access(candidate, os.X_OK)):
-            return str(candidate)
+    for directory in search_dirs:
+        for name in candidates:
+            candidate = directory / name
+            if candidate.is_file() and (os.name == "nt" or os.access(candidate, os.X_OK)):
+                return str(candidate)
     return None
 
 

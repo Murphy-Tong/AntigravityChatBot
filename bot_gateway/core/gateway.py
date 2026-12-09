@@ -4,8 +4,9 @@ import logging
 import mimetypes
 import re
 import time
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Iterator
 from pathlib import Path
+from urllib.parse import unquote
 
 from .agent_manager import (
     CLI_COMMON_MODELS,
@@ -24,20 +25,21 @@ _IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp"}
 _MAX_OUTBOUND_FILE_BYTES = 50 * 1024 * 1024
 
 
-def extract_local_attachments(
+def _iter_local_media_links(
     text: str,
     search_dirs: list[str] | None = None,
-) -> list[tuple[Attachment, str]]:
-    """Find local image/file links in Markdown replies so they can be sent natively."""
-    found: list[tuple[Attachment, str]] = []
-    seen_paths: set[Path] = set()
+) -> Iterator[tuple[Attachment, str, re.Match[str]]]:
+    """Yield (attachment, label, match) for every local file link in a Markdown reply."""
     base_dirs = [Path(d).expanduser() for d in (search_dirs or [])]
 
     for match in _LOCAL_MEDIA_LINK_RE.finditer(text):
         label, target = match.group(1), match.group(2)
         if target.startswith(("http://", "https://")):
             continue
-        raw_path = target.removeprefix("file://")
+        raw_path = unquote(target.removeprefix("file://"))
+        # `file:///D:/x.png` yields `/D:/x.png`, which Windows Path treats as drive-less.
+        if re.match(r"^/[A-Za-z]:[/\\]", raw_path):
+            raw_path = raw_path[1:]
         candidate = Path(raw_path).expanduser()
         path: Path | None = candidate if candidate.is_file() else None
         if path is None and not candidate.is_absolute():
@@ -49,27 +51,61 @@ def extract_local_attachments(
         if path is None:
             continue
         resolved = path.resolve()
-        if resolved in seen_paths:
-            continue
         if resolved.stat().st_size > _MAX_OUTBOUND_FILE_BYTES:
             continue
 
-        seen_paths.add(resolved)
         ext = resolved.suffix.lower()
         kind = AttachmentKind.IMAGE if ext in _IMAGE_EXTS else AttachmentKind.FILE
         mime = mimetypes.guess_type(resolved.name)[0] or "application/octet-stream"
-        found.append(
-            (
-                Attachment(
-                    kind=kind,
-                    path=resolved,
-                    filename=resolved.name,
-                    mime_type=mime,
-                ),
-                label.strip(),
-            )
+        yield (
+            Attachment(
+                kind=kind,
+                path=resolved,
+                filename=resolved.name,
+                mime_type=mime,
+            ),
+            label.strip(),
+            match,
         )
+
+
+def extract_local_attachments(
+    text: str,
+    search_dirs: list[str] | None = None,
+) -> list[tuple[Attachment, str]]:
+    """Find local image/file links in Markdown replies so they can be sent natively."""
+    found: list[tuple[Attachment, str]] = []
+    seen_paths: set[Path] = set()
+    for attachment, label, _match in _iter_local_media_links(text, search_dirs):
+        if attachment.path in seen_paths:
+            continue
+        seen_paths.add(attachment.path)
+        found.append((attachment, label))
     return found
+
+
+def strip_delivered_media_links(
+    text: str,
+    delivered_paths: set[Path],
+    search_dirs: list[str] | None = None,
+) -> str:
+    """Remove Markdown links whose files are sent as native attachments."""
+    if not delivered_paths:
+        return text
+    parts: list[str] = []
+    last = 0
+    for attachment, _label, match in _iter_local_media_links(text, search_dirs):
+        if attachment.path not in delivered_paths:
+            continue
+        parts.append(text[last : match.start()])
+        last = match.end()
+    if last == 0:
+        return text
+    parts.append(text[last:])
+    cleaned = "".join(parts)
+    cleaned = re.sub(r"[ \t]+\n", "\n", cleaned)
+    cleaned = re.sub(r"\n{3,}", "\n\n", cleaned)
+    return cleaned.strip("\n")
 
 
 def split_text(text: str, max_length: int) -> list[str]:
@@ -253,6 +289,16 @@ class BotGateway:
         if not reply:
             reply = "（无文本输出）"
 
+        session_info = self._agent_manager.get_session_status(msg.platform, msg.chat_id)
+        search_dirs = session_info.get("workspaces") or []
+        outbound_atts = extract_local_attachments(reply, search_dirs=search_dirs)
+        if outbound_atts:
+            reply = strip_delivered_media_links(
+                reply, {att.path for att, _ in outbound_atts}, search_dirs=search_dirs
+            )
+            if not reply.strip():
+                reply = "（附件已发送）"
+
         chunks = split_text(reply, channel.max_message_length)
         if stream_msg_id is not None and chunks:
             try:
@@ -264,10 +310,6 @@ class BotGateway:
         for chunk in chunks:
             await self._retry_send(channel, channel.send_rich_text, msg.chat_id, chunk)
 
-        session_info = self._agent_manager.get_session_status(msg.platform, msg.chat_id)
-        outbound_atts = extract_local_attachments(
-            reply, search_dirs=session_info.get("workspaces") or []
-        )
         for attachment, caption in outbound_atts:
             logger.info(
                 "Sending outbound attachment %s (%s) via %s",

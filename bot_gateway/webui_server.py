@@ -28,7 +28,7 @@ from .core.agent_manager import (
     SDK_COMMON_MODELS,
     AgentSessionManager,
 )
-from .core.gateway import extract_local_attachments
+from .core.gateway import extract_local_attachments, strip_delivered_media_links
 from .core.types import Attachment, AttachmentKind
 
 logger = logging.getLogger(__name__)
@@ -601,9 +601,16 @@ def create_webui_app(
                     on_progress=_on_progress,
                 )
                 status = agent_manager.get_session_status("web", chat_id)
-                outbound = extract_local_attachments(
-                    reply, search_dirs=status.get("workspaces") or []
-                )
+                search_dirs = status.get("workspaces") or []
+                outbound = extract_local_attachments(reply, search_dirs=search_dirs)
+                if outbound:
+                    reply = strip_delivered_media_links(
+                        reply,
+                        {att.path for att, _ in outbound},
+                        search_dirs=search_dirs,
+                    )
+                    if not reply.strip():
+                        reply = "（附件已发送）"
                 out_meta = []
                 for att, caption in outbound:
                     fid = _register_served_file(att)

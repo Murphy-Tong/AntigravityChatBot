@@ -8,7 +8,11 @@ from pathlib import Path
 
 from bot_gateway.core.agent_manager import AgentSessionManager
 from bot_gateway.core.channel import BaseChannel
-from bot_gateway.core.gateway import BotGateway, extract_local_attachments
+from bot_gateway.core.gateway import (
+    BotGateway,
+    extract_local_attachments,
+    strip_delivered_media_links,
+)
 from bot_gateway.core.types import AttachmentKind, IncomingMessage
 
 
@@ -127,7 +131,8 @@ print(json.dumps({{"event": "result", "result": {{"conversation_id": "conv-1", "
 
             await gw.handle_incoming(IncomingMessage("weixin", "c1", "u1", "画图"))
             self.assertEqual(ch.edits[0], ("placeholder", "⏳ 思考中..."))
-            self.assertIn("chart.png", ch.edits[-1][1])
+            self.assertIn("结果如下", ch.edits[-1][1])
+            self.assertNotIn("chart.png", ch.edits[-1][1])
             self.assertEqual(ch.sent_attachments, [("chart.png", "图表")])
 
             # Retry mechanism on send_text
@@ -234,6 +239,31 @@ time.sleep(10)
             rel_atts = extract_local_attachments("![图](doc.pdf)", search_dirs=[tmp])
             self.assertEqual(len(rel_atts), 1)
             self.assertEqual(rel_atts[0][0].path, p.resolve())
+
+            # file:/// URL form (leading slash before the drive letter on Windows)
+            url_atts = extract_local_attachments(f"![图片](file:///{p.as_posix().lstrip('/')})")
+            self.assertEqual(len(url_atts), 1)
+            self.assertEqual(url_atts[0][0].path, p.resolve())
+
+    def test_strip_delivered_media_links(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            p = Path(tmp) / "chart.png"
+            p.write_bytes(b"png")
+            md = (
+                "看图：\n"
+                f"![图表](file:///{p.as_posix().lstrip('/')})\n"
+                "\n"
+                "![missing](/no/such/file.png)\n"
+                "结束"
+            )
+            atts = extract_local_attachments(md)
+            self.assertEqual(len(atts), 1)
+            cleaned = strip_delivered_media_links(md, {a.path for a, _ in atts})
+            self.assertNotIn("chart.png", cleaned)
+            self.assertIn("missing", cleaned)
+            self.assertIn("看图：", cleaned)
+            self.assertIn("结束", cleaned)
+            self.assertNotIn("\n\n\n", cleaned)
 
 
 if __name__ == "__main__":
